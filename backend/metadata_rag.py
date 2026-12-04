@@ -3,7 +3,8 @@ import re
 import math
 import yaml
 from typing import List, Dict, Any
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
+from .ontology import OntologyLayer
 
 class MetadataRAG:
     def __init__(self, db_engine, semantic_layer_path: str = None) -> None:
@@ -21,10 +22,12 @@ class MetadataRAG:
                     self.semantic_data = yaml.safe_load(f) or {}
             except Exception as e:
                 print(f"[MetadataRAG] Warning: failed to load semantic layer yaml: {e}")
-                
+
+        self.ontology = OntologyLayer(config_data=self.semantic_data)
         self.embeddings = None
         self.table_embeddings = {}
         self.index = self._build_index()
+        self.value_index = self._build_value_index()
         self.init_embeddings()
 
     def _stem(self, word: str) -> str:
@@ -135,6 +138,72 @@ class MetadataRAG:
             "idf": idf
         }
 
+    def _build_value_index(self) -> Dict[str, List[Dict[str, str]]]:
+        """Indexes distinct low-cardinality categorical values (excluding PII columns)
+        for Genie-style entity/value grounding.
+        """
+        pii_cols = {"full_name", "email", "phone", "dob", "mrn", "patient_id", "provider_id", "encounter_id"}
+        value_map: Dict[str, List[Dict[str, str]]] = {}
+        try:
+            inspector = inspect(self.engine)
+            table_names = inspector.get_table_names()
+            with self.engine.connect() as conn:
+                for table in table_names:
+                    cols = inspector.get_columns(table)
+                    for col in cols:
+                        col_name = col["name"]
+                        col_type = str(col["type"]).upper()
+                        if col_name.lower() in pii_cols or col_name.lower().endswith("_id"):
+                            continue
+                        if not any(t in col_type for t in ("CHAR", "TEXT", "VARCHAR", "STR")):
+                            continue
+                        try:
+                            rows = conn.execute(
+                                text(f'SELECT DISTINCT "{col_name}" FROM "{table}" WHERE "{col_name}" IS NOT NULL LIMIT 41')
+                            ).fetchall()
+                            if 0 < len(rows) <= 40:
+                                for (val,) in rows:
+                                    val_str = str(val).strip()
+                                    if len(val_str) >= 2:
+                                        key = val_str.lower()
+                                        value_map.setdefault(key, []).append({
+                                            "table": table,
+                                            "column": col_name,
+                                            "value": val_str,
+                                        })
+                        except Exception:
+                            continue
+        except Exception as e:
+            print(f"[MetadataRAG] Warning: failed to build value index: {e}")
+        return value_map
+
+    def match_values(self, question: str) -> List[Dict[str, str]]:
+        """Matches natural language phrases in the question to indexed categorical DB values."""
+        generic_words = {"high", "low", "mild", "none", "open", "full", "good", "poor", "paid", "normal", "severe"}
+        q_lower = (question or "").lower()
+        matches: List[Dict[str, str]] = []
+        seen = set()
+        for val_lower, entries in self.value_index.items():
+            if len(val_lower) < 3 or val_lower in generic_words:
+                continue
+            if re.search(r"\b" + re.escape(val_lower) + r"\b", q_lower):
+                for entry in entries:
+                    sig = (entry["table"], entry["column"], entry["value"])
+                    if sig not in seen:
+                        seen.add(sig)
+                        matches.append(entry)
+        return matches
+
+    def get_value_index_stats(self) -> Dict[str, Any]:
+        """Returns summary statistics of indexed categorical values."""
+        total_entries = sum(len(v) for v in self.value_index.values())
+        tables = sorted({e["table"] for entries in self.value_index.values() for e in entries})
+        return {
+            "distinct_values": len(self.value_index),
+            "total_mappings": total_entries,
+            "indexed_tables": tables,
+        }
+
     _invalid_key_detected = False
 
     def init_embeddings(self) -> None:
@@ -229,8 +298,20 @@ class MetadataRAG:
                 else:
                     base_scores[table] = 0.0
 
-        # Apply Relational Semantic Expansion / Graph-based Metadata Boosting
+        # Apply Ontology & Value-Index Boosting before Relational Semantic Expansion
         scores = base_scores.copy()
+        ontology_res = self.ontology.resolve_concepts(question)
+        for tbl in ontology_res.get("resolved_tables", []):
+            if tbl in scores:
+                scores[tbl] = scores[tbl] + 0.35
+
+        value_matches = self.match_values(question)
+        for vm in value_matches:
+            tbl = vm.get("table")
+            if tbl in scores:
+                scores[tbl] = scores[tbl] + 0.15
+
+        # Apply Relational Semantic Expansion / Graph-based Metadata Boosting
         entities = self.semantic_data.get("entities", {})
         relationships = self.semantic_data.get("relationships", [])
         

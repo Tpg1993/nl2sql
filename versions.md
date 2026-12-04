@@ -4,7 +4,27 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v24_chat_history_navigation](#v24_chat_history_navigation) (Current Active Branch)
+## [v26_enterprise_ontology_governance_and_streaming](#v26_enterprise_ontology_governance_and_streaming) (Current Active Branch)
+*   **Release Focus**: Interactive Ontology Editor, Live LLM Benchmark History, Dynamic Multi-Attribute ABAC & Salted Hashing, Tamper-Alert Audit Daemon, Scheduled KPI Monitors, Persistent Vector Store, and SSE Query Streaming.
+*   **Interactive Ontology Editor & Live Benchmarks (`backend/app.py`, `backend/benchmarks.py`, `frontend/`)**: Added `POST /api/config/ontology` with hot-reload + Admin Configurator JSON editor tab (`#tab-ontology`), plus `run_live_llm` result-set verification and SQLite `benchmark_history` persistence (`backend/benchmarks.db`).
+*   **Dynamic Row-Level ABAC & Salted Hashing (`backend/app.py`)**: Extended `apply_policy_masking` to support multi-attribute `attribute_matches` policies and deterministic salted SHA-256 `hash_sha256` column anonymization.
+*   **Tamper-Alert Audit Daemon & Scheduled KPI Monitors (`backend/governance_daemon.py`)**: Added `AuditVerificationDaemon` (hash-chain integrity scanning + webhook alerting via `/api/config/audit-daemon/*`) and `KPIMonitorService` (SQL threshold monitors via `/api/config/kpi-monitors*`).
+*   **Persistent Vector Index & SSE Streaming (`backend/vector_store.py`, `backend/app.py`)**: Added SQLite-backed `PersistentVectorStore` (`backend/vector_index.db`) and `POST /api/query/stream` Server-Sent Events endpoint.
+*   **Verification**: 75 unit tests passed (including `tests/test_next_stages.py`) and Selenium E2E `test_25_ontology_editor_and_live_benchmark_ui` verified with screenshot `26_Ontology_Editor_UI.png`.
+
+## [v25_ontology_and_genie_agents](#v25_ontology_and_genie_agents)
+*   **Release Focus**: Domain Ontology Layer, Value Grounding, and Databricks Genie-Style Agent Capabilities.
+*   **Domain Ontology Layer (`backend/ontology.py`, `backend/semantic_layer.yaml`)**: Adds `is_a` concept hierarchies (`InpatientEncounter` -> `Encounter`, `EmergencyEncounter` -> `Encounter`, `ChronicCondition` -> `Diagnosis`, `ActivePrescription` -> `Medication`, `ClinicalVitals` -> `Vital`), clinical/business synonyms, value-level semantic filters, and reusable clinical axioms (`High_Blood_Pressure`, `Low_Oxygen_Saturation`, `Obesity_Threshold`, `Unpaid_Balance`).
+*   **Value / Entity Grounding (`backend/metadata_rag.py`)**: Indexes low-cardinality non-PII categorical values across tables (`department_name`, `specialty`, `encounter_type`, etc.) and boosts Metadata RAG retrieval using both ontology resolution and grounded DB values.
+*   **Genie Agent Capabilities (`backend/genie_agents.py`, `backend/agent.py`)**:
+    *   **Ambiguity Clarification**: Detects underspecified queries (e.g., `"top departments"`) and returns interactive clarification option chips before generating SQL.
+    *   **Assumption Transparency**: Extracts plain-English interpretations (`"How I interpreted this"`) covering ontology concepts, axioms, value grounding, and row limits.
+    *   **Proactive Follow-Ups**: Suggests 3 context-aware follow-up questions as clickable chips.
+    *   **Multi-Step Deep Analysis**: Decomposes complex analytical questions into 2–3 sub-queries (`run_deep_research`) and synthesizes a unified report.
+*   **Genie Benchmarks (`backend/benchmarks.py`)**: Adds `GET /api/config/benchmarks`, `POST /api/config/benchmarks/run`, and `GET /api/config/ontology` endpoints plus UI panels (Sidebar Ontology Inspector, Deep Analysis toggle, Benchmarks tab in Semantic Configurator).
+*   **Verification**: Verified across 71 unit tests (including `tests/test_ontology_and_values.py` and `tests/test_genie_features.py`) and Selenium E2E tests (`test_23_ontology_sidebar_and_benchmarks`, `test_24_genie_clarification_and_deep_analysis`) with screenshots in `screenshots/`.
+
+## [v24_chat_history_navigation](#v24_chat_history_navigation)
 *   **Release Focus**: Collapsible Left Sidebar Chat History & Tabbed Navigation.
 *   **Tabbed Sidebar Layout**: Replaces the header clock icon hover dropdown with a unified left sidebar containing two tabs: "Chats" (with a "New Chat" button and a session card list) and "Schema" (the database tables/columns browser).
 *   **Rounded Card UI**: Redesigns chat session history items into rounded cards with active selection glow borders, timestamp labels, and ID tags.

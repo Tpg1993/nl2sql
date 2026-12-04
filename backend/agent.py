@@ -77,6 +77,9 @@ class AgentState(MessagesState):
     scan_breakdown: List[Dict[str, Any]]
     optimizer_advisories: List[Dict[str, Any]]
     raw_plan: str
+    ontology_matches: Dict[str, Any]
+    matched_values: List[Dict[str, str]]
+    ontology_context: str
 
 
 class EHRQueryAgent:
@@ -173,6 +176,7 @@ class EHRQueryAgent:
         self.override_store = ExpertOverrideStore()
         self.prompt_library = PromptLibrary()
         self.metadata_rag = MetadataRAG(self.engine)
+        self.ontology = self.metadata_rag.ontology
         self.few_shot_library = FewShotLibrary(self.semantic_layer.config_path)
 
         # Pre-calculate full DDL length for RAG savings metrics
@@ -348,6 +352,16 @@ class EHRQueryAgent:
         # Call Metadata RAG to get relevant tables
         retrieved_tables = self.metadata_rag.retrieve_tables(user_question, top_k=3)
         print(f"-> RAG Retrieved Tables: {retrieved_tables}")
+
+        # Resolve Ontology concepts & Value-index entity grounding
+        ontology_matches = self.ontology.resolve_concepts(user_question)
+        ontology_context = self.ontology.get_ontology_context(user_question)
+        matched_values = self.metadata_rag.match_values(user_question)
+        if matched_values:
+            val_lines = ["GROUNDED DATABASE VALUES (Use these exact column values):"]
+            for vm in matched_values[:5]:
+                val_lines.append(f"  - {vm['table']}.{vm['column']} = '{vm['value']}'")
+            ontology_context = (ontology_context + "\n" + "\n".join(val_lines) + "\n").strip()
         
         # Build schema context for only these tables
         table_names_str = ", ".join(retrieved_tables)
@@ -368,7 +382,10 @@ class EHRQueryAgent:
             "messages": [AIMessage(content=schema_result)],
             "latencies": latencies,
             "retrieved_tables": retrieved_tables,
-            "rag_savings_pct": rag_savings_pct
+            "rag_savings_pct": rag_savings_pct,
+            "ontology_matches": ontology_matches,
+            "matched_values": matched_values,
+            "ontology_context": ontology_context
         }
 
     def generate_query_node(self, state: AgentState) -> Dict[str, Any]:
@@ -467,9 +484,14 @@ class EHRQueryAgent:
                 chat_history_str += f"Assistant Summary: {summary}\n"
             chat_history_str += "\n"
 
+        semantic_ctx = self.semantic_layer.get_context_prompt()
+        ontology_ctx = state.get("ontology_context", "")
+        if ontology_ctx:
+            semantic_ctx = f"{semantic_ctx}\n{ontology_ctx}"
+
         prompt = self.prompt_library.format_sql_generation(
             user_question=user_question,
-            semantic_context=self.semantic_layer.get_context_prompt(),
+            semantic_context=semantic_ctx,
             db_schema=db_schema,
             previous_error=previous_error,
             few_shot_context=few_shot_context,
@@ -1327,8 +1349,50 @@ class EHRQueryAgent:
         output = self.agent.invoke(initial_state, config=config)
         return output["messages"][-1].content
 
-    def query_detailed(self, question: str, user_context: dict = None, thread_id: str = None) -> dict:
-        """Runs the compiled graph workflow and returns generated SQL, DB results, conversational summary, and LLM token usage."""
+    def query_detailed(
+        self,
+        question: str,
+        user_context: dict = None,
+        thread_id: str = None,
+        skip_clarification: bool = False,
+        deep_research: bool = False,
+    ) -> dict:
+        """Runs the compiled graph workflow and returns generated SQL, DB results, conversational summary, and Genie metadata."""
+        from .genie_agents import GenieCapabilities
+
+        if not skip_clarification and not deep_research:
+            clarification = GenieCapabilities.detect_ambiguity(question)
+            if clarification.get("needs_clarification"):
+                return {
+                    "query": "",
+                    "result": "",
+                    "summary": clarification["clarification_question"],
+                    "tokens": None,
+                    "latency_breakdown": {"schema": 0.0, "generation": 0.0, "execution": 0.0, "summarization": 0.0},
+                    "model": getattr(self.llm, "model_name", getattr(self.llm, "model", "gpt-4o-mini")),
+                    "retries": 0,
+                    "is_expert_matched": False,
+                    "lineage": {},
+                    "estimated_cost": 0.0,
+                    "retrieved_tables": [],
+                    "rag_savings_pct": 0.0,
+                    "retrieved_few_shots": [],
+                    "scan_breakdown": [],
+                    "optimizer_advisories": [],
+                    "raw_plan": "",
+                    "needs_clarification": True,
+                    "clarification_question": clarification["clarification_question"],
+                    "clarification_options": clarification["clarification_options"],
+                    "ontology_matches": {},
+                    "matched_values": [],
+                    "assumptions": [],
+                    "followups": [],
+                    "research_steps": [],
+                }
+
+        if deep_research:
+            return self.run_deep_research(question, user_context=user_context, thread_id=thread_id)
+
         sanitized_question, pii_params = self.sanitize_and_extract_pii(question)
         initial_state = {
             "messages": [HumanMessage(content=sanitized_question)],
@@ -1403,6 +1467,23 @@ class EHRQueryAgent:
             "summarization": 0.0
         })
             
+        ontology_matches = output.get("ontology_matches", {})
+        matched_values = output.get("matched_values", [])
+        retrieved_tables = output.get("retrieved_tables", [])
+
+        assumptions = GenieCapabilities.extract_assumptions(
+            question=question,
+            sql_query=sql_query,
+            ontology_res=ontology_matches,
+            value_matches=matched_values,
+            semantic_layer=self.semantic_layer,
+        )
+        followups = GenieCapabilities.generate_followups(
+            question=question,
+            sql_query=sql_query,
+            retrieved_tables=retrieved_tables,
+        )
+
         return {
             "query": sql_query,
             "result": db_result,
@@ -1414,10 +1495,91 @@ class EHRQueryAgent:
             "is_expert_matched": output.get("is_expert_matched", False),
             "lineage": output.get("lineage", {}),
             "estimated_cost": output.get("estimated_cost", 0.0),
-            "retrieved_tables": output.get("retrieved_tables", []),
+            "retrieved_tables": retrieved_tables,
             "rag_savings_pct": output.get("rag_savings_pct", 0.0),
             "retrieved_few_shots": output.get("retrieved_few_shots", []),
             "scan_breakdown": output.get("scan_breakdown", []),
             "optimizer_advisories": output.get("optimizer_advisories", []),
-            "raw_plan": output.get("raw_plan", "")
+            "raw_plan": output.get("raw_plan", ""),
+            "needs_clarification": False,
+            "clarification_question": "",
+            "clarification_options": [],
+            "ontology_matches": ontology_matches,
+            "matched_values": matched_values,
+            "assumptions": assumptions,
+            "followups": followups,
+            "research_steps": [],
+        }
+
+    def run_deep_research(self, question: str, user_context: dict = None, thread_id: str = None) -> dict:
+        """Executes Genie-style multi-step analytical planning across 2-3 sub-queries and synthesizes findings."""
+        from .genie_agents import GenieCapabilities
+
+        steps = GenieCapabilities.plan_deep_research(question, llm=self.llm)
+        research_steps = []
+        total_latencies = {"schema": 0.0, "generation": 0.0, "execution": 0.0, "summarization": 0.0}
+        all_tables = []
+        all_assumptions = ["Multi-step Deep Analysis mode enabled"]
+        combined_summaries = []
+        primary_sql = ""
+        primary_result = ""
+
+        for idx, step in enumerate(steps):
+            sub_thread = f"{thread_id or 'default_thread'}__dr_{idx}"
+            sub_res = self.query_detailed(
+                step["sub_question"],
+                user_context=user_context,
+                thread_id=sub_thread,
+                skip_clarification=True,
+                deep_research=False,
+            )
+            if idx == 0:
+                primary_sql = sub_res.get("query", "")
+                primary_result = sub_res.get("result", "")
+
+            for k in total_latencies:
+                total_latencies[k] = round(total_latencies[k] + sub_res.get("latency_breakdown", {}).get(k, 0.0), 2)
+
+            for t in sub_res.get("retrieved_tables", []):
+                if t not in all_tables:
+                    all_tables.append(t)
+
+            research_steps.append({
+                "step": idx + 1,
+                "title": step["title"],
+                "sub_question": step["sub_question"],
+                "sql": sub_res.get("query", ""),
+                "summary": sub_res.get("summary", ""),
+                "result": sub_res.get("result", ""),
+            })
+            combined_summaries.append(f"**{idx + 1}. {step['title']}**: {sub_res.get('summary', '')}")
+
+        synthesized_summary = "### Deep Analysis Synthesis\n\n" + "\n\n".join(combined_summaries)
+        followups = GenieCapabilities.generate_followups(question, primary_sql, all_tables)
+
+        return {
+            "query": primary_sql,
+            "result": primary_result,
+            "summary": synthesized_summary,
+            "tokens": None,
+            "latency_breakdown": total_latencies,
+            "model": getattr(self.llm, "model_name", getattr(self.llm, "model", "gpt-4o-mini")),
+            "retries": 0,
+            "is_expert_matched": False,
+            "lineage": {},
+            "estimated_cost": 0.0,
+            "retrieved_tables": all_tables,
+            "rag_savings_pct": 0.0,
+            "retrieved_few_shots": [],
+            "scan_breakdown": [],
+            "optimizer_advisories": [],
+            "raw_plan": "",
+            "needs_clarification": False,
+            "clarification_question": "",
+            "clarification_options": [],
+            "ontology_matches": {},
+            "matched_values": [],
+            "assumptions": all_assumptions,
+            "followups": followups,
+            "research_steps": research_steps,
         }

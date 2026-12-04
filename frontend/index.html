@@ -84,6 +84,9 @@
                 <button class="sidebar-tab-btn" id="tab-btn-schema">
                     <i class="fa-solid fa-database"></i> Schema
                 </button>
+                <button class="sidebar-tab-btn" id="tab-btn-ontology">
+                    <i class="fa-solid fa-diagram-project"></i> Ontology
+                </button>
             </div>
 
             <!-- Chat History Panel -->
@@ -119,6 +122,16 @@
                         <!-- Loaded dynamically via JS -->
                     </ul>
                 </nav>
+            </div>
+
+            <!-- Ontology Inspector Panel -->
+            <div class="sidebar-tab-content" id="sidebar-ontology-panel">
+                <div class="ontology-browser" id="ontology-browser-container" style="padding: 8px 4px; font-size: 0.8rem;">
+                    <div class="loading-schema" id="ontology-loading">
+                        <i class="fa-solid fa-circle-notch fa-spin"></i>
+                        <span>Loading ontology...</span>
+                    </div>
+                </div>
             </div>
         </aside>
 
@@ -189,6 +202,10 @@
             <!-- Bottom Input Bar -->
             <footer class="input-area">
                 <form id="query-form" class="input-form">
+                    <button type="button" id="deep-research-toggle" class="deep-research-btn" title="Toggle Genie Multi-Step Deep Analysis">
+                        <i class="fa-solid fa-microscope"></i>
+                        <span>Deep Analysis</span>
+                    </button>
                     <input 
                         type="text" 
                         id="user-input" 
@@ -228,6 +245,8 @@
                     <button class="settings-tab-btn" data-tab="tab-groups">Bypass Groups</button>
                     <button class="settings-tab-btn" data-tab="tab-audit-logs">Audit Logs</button>
                     <button class="settings-tab-btn" data-tab="tab-gitops">GitOps PR Sync</button>
+                    <button class="settings-tab-btn" data-tab="tab-ontology">Ontology</button>
+                    <button class="settings-tab-btn" data-tab="tab-benchmarks">Benchmarks</button>
                 </div>
                 
                 <div class="settings-content-container">
@@ -360,6 +379,41 @@
                                 <i class="fa-solid fa-cloud-arrow-up"></i> Push & Create Pull Request
                             </button>
                         </div>
+                    </div>
+
+                    <!-- Ontology Editor Tab -->
+                    <div class="settings-tab-content" id="tab-ontology">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                            <h3>Domain Ontology Editor</h3>
+                            <button class="action-btn" id="save-ontology-btn" style="background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.4); color: #4ade80;">
+                                <i class="fa-solid fa-floppy-disk"></i> Save Ontology
+                            </button>
+                        </div>
+                        <p style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 10px;">
+                            Edit Ontology Concepts (<code>is_a</code>), Synonyms, Value Mappings, and Clinical Axioms as JSON and hot-reload immediately.
+                        </p>
+                        <textarea id="ontology-json-editor" rows="16" style="width:100%; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #e2e8f0; font-family: monospace; font-size: 0.78rem; padding: 10px; outline: none; resize: vertical;"></textarea>
+                        <div id="ontology-editor-status" style="margin-top: 8px; font-size: 0.78rem;"></div>
+                    </div>
+
+                    <!-- Genie Benchmarks Tab -->
+                    <div class="settings-tab-content" id="tab-benchmarks">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap: 10px; flex-wrap: wrap;">
+                            <h3>Genie NL2SQL & Ontology Benchmarks</h3>
+                            <div style="display:flex; align-items:center; gap:12px;">
+                                <label style="display:flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-secondary); cursor:pointer;">
+                                    <input type="checkbox" id="benchmarks-live-llm-toggle" />
+                                    Live LLM Mode
+                                </label>
+                                <button class="action-btn" id="run-benchmarks-btn" style="background: rgba(59, 130, 246, 0.2); border-color: rgba(59, 130, 246, 0.4); color: #60a5fa;">
+                                    <i class="fa-solid fa-play"></i> Run Benchmark Suite
+                                </button>
+                            </div>
+                        </div>
+                        <div id="benchmarks-summary" style="margin-bottom: 12px; font-size: 0.85rem; color: var(--text-secondary);">
+                            Click "Run Benchmark Suite" to evaluate Ontology concept resolution, Metadata RAG table recall, and SQL execution accuracy.
+                        </div>
+                        <div id="benchmarks-results-list" style="display:flex; flex-direction:column; gap:8px;"></div>
                     </div>
                 </div>
             </div>

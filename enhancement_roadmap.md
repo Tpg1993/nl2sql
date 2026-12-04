@@ -20,14 +20,14 @@ This document outlines the planned future enhancements and next-generation featu
 
 ---
 
-## 2. Security, Role & Compliance Hardening
+## 2. Security, Role & Compliance Hardening [Completed]
 
 ### 2.1 Dynamic Row-Level ABAC Policies
-* **Dynamic Scoping**: Replace hardcoded role/department mappings with a user-attribute criteria system defined dynamically in the Semantic Layer (e.g., allowing doctors to view records matching both their department and region attributes).
-* **Dynamic Column Hashing**: Add options to hash PII column values (e.g. salt + SHA-256) rather than masking with asterisks, enabling researchers to run aggregates on distinct patients without exposing identifiers.
+* [x] **Dynamic Scoping**: Multi-attribute `attribute_matches` row-level ABAC criteria supported in `apply_policy_masking`.
+* [x] **Dynamic Column Hashing**: Added `hash_sha256` salted SHA-256 column anonymization for privacy-preserving distinct counts/aggregations.
 
 ### 2.2 Tamper-Alert Audit Daemon
-* **Verification Agent**: Implement a background service that regularly scans the `audit_ledger.db` verification hashes and alerts compliance officers (via Email/Webhooks) if cryptographic tampering is detected.
+* [x] **Verification Agent**: Implemented `AuditVerificationDaemon` in `backend/governance_daemon.py` with `/api/config/audit-daemon/scan` and webhook alerting.
 
 ---
 

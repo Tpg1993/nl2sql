@@ -268,23 +268,51 @@ window.addEventListener("DOMContentLoaded", () => {
     // Sidebar tabs toggle logic
     const tabBtnHistory = document.getElementById("tab-btn-history");
     const tabBtnSchema = document.getElementById("tab-btn-schema");
+    const tabBtnOntology = document.getElementById("tab-btn-ontology");
     const panelHistory = document.getElementById("sidebar-history-panel");
     const panelSchema = document.getElementById("sidebar-schema-panel");
+    const panelOntology = document.getElementById("sidebar-ontology-panel");
+
+    const activateSidebarTab = (activeBtn, activePanel) => {
+        [tabBtnHistory, tabBtnSchema, tabBtnOntology].forEach(b => b && b.classList.remove("active"));
+        [panelHistory, panelSchema, panelOntology].forEach(p => p && p.classList.remove("active"));
+        if (activeBtn) activeBtn.classList.add("active");
+        if (activePanel) activePanel.classList.add("active");
+    };
 
     if (tabBtnHistory && tabBtnSchema && panelHistory && panelSchema) {
-        tabBtnHistory.addEventListener("click", () => {
-            tabBtnHistory.classList.add("active");
-            tabBtnSchema.classList.remove("active");
-            panelHistory.classList.add("active");
-            panelSchema.classList.remove("active");
-        });
+        tabBtnHistory.addEventListener("click", () => activateSidebarTab(tabBtnHistory, panelHistory));
+        tabBtnSchema.addEventListener("click", () => activateSidebarTab(tabBtnSchema, panelSchema));
+        if (tabBtnOntology && panelOntology) {
+            tabBtnOntology.addEventListener("click", () => {
+                activateSidebarTab(tabBtnOntology, panelOntology);
+                loadOntologySidebar();
+            });
+        }
+    }
 
-        tabBtnSchema.addEventListener("click", () => {
-            tabBtnSchema.classList.add("active");
-            tabBtnHistory.classList.remove("active");
-            panelSchema.classList.add("active");
-            panelHistory.classList.remove("active");
+    // Deep Analysis toggle button
+    const deepResearchToggle = document.getElementById("deep-research-toggle");
+    if (deepResearchToggle) {
+        deepResearchToggle.addEventListener("click", () => {
+            deepResearchToggle.classList.toggle("active");
         });
+    }
+
+    // Genie Benchmarks run button
+    const runBenchmarksBtn = document.getElementById("run-benchmarks-btn");
+    if (runBenchmarksBtn) {
+        runBenchmarksBtn.addEventListener("click", runGenieBenchmarksUI);
+    }
+
+    // Ontology Editor tab & save button
+    const ontoEditorTabBtn = document.querySelector(".settings-tab-btn[data-tab='tab-ontology']");
+    if (ontoEditorTabBtn) {
+        ontoEditorTabBtn.addEventListener("click", loadOntologyEditorUI);
+    }
+    const saveOntoBtn = document.getElementById("save-ontology-btn");
+    if (saveOntoBtn) {
+        saveOntoBtn.addEventListener("click", saveOntologyEditorUI);
     }
 
     const xSelect = document.getElementById("chart-x-select");
@@ -520,7 +548,7 @@ function submitExample(question) {
 }
 
 // Core submit handling
-async function submitQuestion(question) {
+async function submitQuestion(question, options = {}) {
     // Hide welcome view if visible
     if (welcomeView) {
         welcomeView.style.display = "none";
@@ -534,6 +562,10 @@ async function submitQuestion(question) {
     // Add Loader
     const loaderId = appendTypingIndicator();
     scrollToBottom();
+
+    const deepBtn = document.getElementById("deep-research-toggle");
+    const isDeepResearch = options.deep_research !== undefined ? options.deep_research : (deepBtn ? deepBtn.classList.contains("active") : false);
+    const skipClarification = Boolean(options.skip_clarification);
     
     try {
         const headers = getAuthHeaders();
@@ -542,7 +574,12 @@ async function submitQuestion(question) {
         const response = await fetch(`${API_BASE}/query`, {
             method: "POST",
             headers: headers,
-            body: JSON.stringify({ question, thread_id: getOrCreateThreadId() })
+            body: JSON.stringify({
+                question,
+                thread_id: getOrCreateThreadId(),
+                skip_clarification: skipClarification,
+                deep_research: isDeepResearch
+            })
         });
         
         removeTypingIndicator(loaderId);
@@ -560,8 +597,19 @@ async function submitQuestion(question) {
         
         const data = await response.json();
         if (data.success) {
-            saveChatSession(getOrCreateThreadId(), question);
-            appendAssistantResponse(data.query, data.result, data.tokens, data.cached, data.summary, data.latency_ms, data.latency_breakdown, data.model, data.retries, data.is_expert_matched, data.lineage, data.estimated_cost, question, data.retrieved_tables, data.rag_savings_pct, data.retrieved_few_shots, data.scan_breakdown, data.optimizer_advisories, data.raw_plan);
+            if (data.needs_clarification) {
+                appendClarificationResponse(data.clarification_question, data.clarification_options || []);
+            } else {
+                saveChatSession(getOrCreateThreadId(), question);
+                const genieMeta = {
+                    assumptions: data.assumptions || [],
+                    followups: data.followups || [],
+                    research_steps: data.research_steps || [],
+                    ontology_matches: data.ontology_matches || {},
+                    matched_values: data.matched_values || []
+                };
+                appendAssistantResponse(data.query, data.result, data.tokens, data.cached, data.summary, data.latency_ms, data.latency_breakdown, data.model, data.retries, data.is_expert_matched, data.lineage, data.estimated_cost, question, data.retrieved_tables, data.rag_savings_pct, data.retrieved_few_shots, data.scan_breakdown, data.optimizer_advisories, data.raw_plan, genieMeta);
+            }
         } else {
             appendAssistantError(data.error || "An error occurred during query generation.");
         }
@@ -714,7 +762,10 @@ function highlightSQL(sql) {
 }
 
 // Append Assistant Success Response bubble (SQL, Table, and Tokens)
-function appendAssistantResponse(sqlQuery, queryResult, tokens, cached = false, summary = "", latencyMs = null, latencyBreakdown = null, model = "gpt-4o-mini", retries = 0, isExpertMatched = false, lineage = {}, estimatedCost = 0.0, questionText = "", retrievedTables = [], ragSavingsPct = 0.0, retrievedFewShots = [], scanBreakdown = [], optimizerAdvisories = [], rawPlan = "") {
+function appendAssistantResponse(sqlQuery, queryResult, tokens, cached = false, summary = "", latencyMs = null, latencyBreakdown = null, model = "gpt-4o-mini", retries = 0, isExpertMatched = false, lineage = {}, estimatedCost = 0.0, questionText = "", retrievedTables = [], ragSavingsPct = 0.0, retrievedFewShots = [], scanBreakdown = [], optimizerAdvisories = [], rawPlan = "", genieMeta = {}) {
+    const safeAssumptions = (genieMeta && genieMeta.assumptions) || [];
+    const safeFollowups = (genieMeta && genieMeta.followups) || [];
+    const safeResearchSteps = (genieMeta && genieMeta.research_steps) || [];
     const safeScanBreakdown = scanBreakdown || [];
     const safeOptimizerAdvisories = optimizerAdvisories || [];
     const safeRawPlan = rawPlan || "";
@@ -1112,6 +1163,45 @@ function appendAssistantResponse(sqlQuery, queryResult, tokens, cached = false, 
                             ` : ''}
                         </div>
                     </details>
+                </div>
+                ` : ''}
+
+                ${safeAssumptions.length > 0 ? `
+                <div class="assumptions-box">
+                    <div style="font-weight: 600; color: #34d399; margin-bottom: 4px;">
+                        <i class="fa-solid fa-lightbulb" style="margin-right: 5px;"></i>How I interpreted this
+                    </div>
+                    <div>
+                        ${safeAssumptions.map(a => `<span class="assumption-pill">${a}</span>`).join('')}
+                    </div>
+                </div>
+                ` : ''}
+
+                ${safeResearchSteps.length > 0 ? `
+                <details class="deep-research-steps" open style="margin-top: 10px; background: rgba(139, 92, 246, 0.08); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 8px; padding: 8px 12px;">
+                    <summary style="cursor: pointer; font-weight: 600; font-size: 0.8rem; color: #c4b5fd;">
+                        <i class="fa-solid fa-microscope" style="margin-right: 6px;"></i>Deep Analysis Steps (${safeResearchSteps.length})
+                    </summary>
+                    <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+                        ${safeResearchSteps.map(s => `
+                            <div style="background: rgba(0,0,0,0.2); padding: 6px 10px; border-radius: 6px; font-size: 0.76rem;">
+                                <div style="font-weight: 600; color: #a78bfa;">Step ${s.step}: ${s.title}</div>
+                                <div style="color: var(--text-secondary); margin: 2px 0;">${s.summary || ''}</div>
+                                ${s.sql ? `<code style="font-size: 0.7rem; color: #93c5fd;">${s.sql}</code>` : ''}
+                            </div>
+                        `).join('')}
+                    </div>
+                </details>
+                ` : ''}
+
+                ${safeFollowups.length > 0 ? `
+                <div class="followup-section" style="margin-top: 10px;">
+                    <div style="font-size: 0.74rem; color: var(--text-muted); margin-bottom: 4px;">
+                        <i class="fa-solid fa-wand-magic-sparkles" style="margin-right: 4px; color: #60a5fa;"></i>Suggested follow-ups:
+                    </div>
+                    <div class="followup-chips">
+                        ${safeFollowups.map(fq => `<button type="button" class="followup-chip" onclick="submitQuestion('${fq.replace(/'/g, "\\'")}', { skip_clarification: true })">${fq}</button>`).join('')}
+                    </div>
                 </div>
                 ` : ''}
             </div>
@@ -3076,3 +3166,177 @@ async function submitFeedbackData(question, sql, rating, comment) {
 }
 
 
+
+
+// ===== Ontology & Genie Agent Helpers =====
+function appendClarificationResponse(questionText, options = []) {
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const messageDiv = document.createElement("div");
+    messageDiv.className = "message assistant";
+
+    const chipsHtml = (options || []).map(opt => {
+        const refined = String(opt.refined_question || opt.label || "").replace(/'/g, "\\'");
+        return `<button type="button" class="clarify-chip" onclick="submitQuestion('${refined}', { skip_clarification: true })">${opt.label}</button>`;
+    }).join("");
+
+    messageDiv.innerHTML = `
+        <div class="avatar"><i class="fa-solid fa-robot"></i></div>
+        <div class="message-content">
+            <div class="bubble">
+                <div class="clarification-card">
+                    <div style="font-weight: 600; color: #fbbf24; margin-bottom: 4px;">
+                        <i class="fa-solid fa-circle-question" style="margin-right: 6px;"></i>Clarification Needed
+                    </div>
+                    <div style="font-size: 0.88rem; color: var(--text-primary);">${questionText}</div>
+                    <div class="clarification-chips">${chipsHtml}</div>
+                </div>
+            </div>
+            <span class="msg-time">${time}</span>
+        </div>
+    `;
+    chatMessages.appendChild(messageDiv);
+}
+
+async function loadOntologySidebar() {
+    const container = document.getElementById("ontology-browser-container");
+    if (!container) return;
+    container.innerHTML = `<div class="loading-schema"><i class="fa-solid fa-circle-notch fa-spin"></i> <span>Loading ontology...</span></div>`;
+    try {
+        const res = await fetch(`${API_BASE}/config/ontology`, { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const stats = data.stats || {};
+        const valStats = data.value_index_stats || {};
+        const concepts = data.concepts || [];
+        const axioms = data.axioms || {};
+
+        let html = `
+            <div class="ontology-card" style="border-color: rgba(139,92,246,0.3);">
+                <div style="font-weight: 600; color: #c4b5fd; margin-bottom: 4px;">Ontology & Value Index</div>
+                <div style="font-size: 0.74rem; color: var(--text-secondary);">
+                    Concepts: <strong>${stats.concept_count || 0}</strong> | Axioms: <strong>${stats.axiom_count || 0}</strong><br/>
+                    Indexed Values: <strong>${valStats.distinct_values || 0}</strong> across ${(valStats.indexed_tables || []).length} tables
+                </div>
+            </div>
+            <div style="font-size: 0.72rem; text-transform: uppercase; color: var(--text-muted); margin: 8px 0 4px;">Concepts (is_a)</div>
+        `;
+        concepts.forEach(c => {
+            const chain = (c.hierarchy || []).join(" → ");
+            html += `
+                <div class="ontology-card">
+                    <div style="font-weight: 600; color: #93c5fd;">${c.name}</div>
+                    <div style="font-size: 0.72rem; color: var(--text-muted);">${chain} (${c.table || 'N/A'})</div>
+                    ${c.filter ? `<code style="font-size: 0.68rem; color: #6ee7b7;">${c.filter}</code>` : ''}
+                </div>
+            `;
+        });
+        html += `<div style="font-size: 0.72rem; text-transform: uppercase; color: var(--text-muted); margin: 8px 0 4px;">Clinical Axioms</div>`;
+        Object.entries(axioms).forEach(([axName, ax]) => {
+            html += `
+                <div class="ontology-card">
+                    <div style="font-weight: 600; color: #fcd34d;">${axName}</div>
+                    <div style="font-size: 0.72rem; color: var(--text-secondary);">${ax.description || ''}</div>
+                    <code style="font-size: 0.68rem; color: #fca5a5;">${ax.sql_rule || ''}</code>
+                </div>
+            `;
+        });
+        container.innerHTML = html;
+    } catch (err) {
+        container.innerHTML = `<div style="color:#fca5a5; padding:8px;">Failed to load ontology: ${err.message}</div>`;
+    }
+}
+
+async function runGenieBenchmarksUI() {
+    const summaryEl = document.getElementById("benchmarks-summary");
+    const listEl = document.getElementById("benchmarks-results-list");
+    const liveToggle = document.getElementById("benchmarks-live-llm-toggle");
+    if (!summaryEl || !listEl) return;
+
+    const runLive = liveToggle ? liveToggle.checked : false;
+    summaryEl.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Running Genie benchmark suite (${runLive ? 'Live LLM' : 'Golden SQL'})...`;
+    listEl.innerHTML = "";
+    try {
+        const headers = getAuthHeaders();
+        headers["Content-Type"] = "application/json";
+        const res = await fetch(`${API_BASE}/config/benchmarks/run`, {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify({ run_live_llm: runLive })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const historyCount = (data.history || []).length;
+        summaryEl.innerHTML = `
+            <span style="font-weight: 600; color: ${data.accuracy_pct >= 80 ? '#4ade80' : '#fbbf24'};">
+                Benchmark Score (${data.run_mode || 'golden_sql'}): ${data.passed}/${data.total} Passed (${data.accuracy_pct}%)
+            </span>
+            <span style="color: var(--text-muted); font-size: 0.75rem; margin-left: 10px;">History Runs: ${historyCount}</span>
+        `;
+        listEl.innerHTML = (data.results || []).map(r => `
+            <div style="background: rgba(255,255,255,0.03); border: 1px solid ${r.passed ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}; border-radius: 6px; padding: 8px 10px; font-size: 0.78rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-weight: 600; color: ${r.passed ? '#4ade80' : '#f87171'};">
+                        ${r.passed ? 'PASS' : 'FAIL'} — ${r.category}: ${r.question}
+                    </span>
+                    <span style="color: var(--text-muted); font-size: 0.72rem;">${r.latency_ms} ms</span>
+                </div>
+                <div style="color: var(--text-secondary); font-size: 0.72rem; margin-top: 4px;">
+                    Tables: [${(r.retrieved_tables || []).join(", ")}] | Rows: ${r.row_count}
+                </div>
+            </div>
+        `).join("");
+    } catch (err) {
+        summaryEl.innerHTML = `<span style="color:#f87171;">Benchmark run failed: ${err.message}</span>`;
+    }
+}
+
+async function loadOntologyEditorUI() {
+    const editor = document.getElementById("ontology-json-editor");
+    const statusEl = document.getElementById("ontology-editor-status");
+    if (!editor) return;
+    try {
+        const res = await fetch(`${API_BASE}/config/ontology`, { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const conceptsDict = {};
+        (data.concepts || []).forEach(c => {
+            conceptsDict[c.name] = {
+                is_a: c.is_a,
+                description: c.description,
+                keywords: c.keywords || [],
+                filter: c.filter
+            };
+        });
+        const editable = {
+            concepts: conceptsDict,
+            synonyms: data.synonyms || {},
+            value_mappings: data.value_mappings || {},
+            axioms: data.axioms || {}
+        };
+        editor.value = JSON.stringify(editable, null, 2);
+        if (statusEl) statusEl.innerHTML = "";
+    } catch (err) {
+        if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">Failed to load ontology: ${err.message}</span>`;
+    }
+}
+
+async function saveOntologyEditorUI() {
+    const editor = document.getElementById("ontology-json-editor");
+    const statusEl = document.getElementById("ontology-editor-status");
+    if (!editor || !statusEl) return;
+    try {
+        const parsed = JSON.parse(editor.value);
+        const headers = getAuthHeaders();
+        headers["Content-Type"] = "application/json";
+        const res = await fetch(`${API_BASE}/config/ontology`, {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify(parsed)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        statusEl.innerHTML = `<span style="color:#4ade80;"><i class="fa-solid fa-check"></i> ${data.message}</span>`;
+    } catch (err) {
+        statusEl.innerHTML = `<span style="color:#f87171;">Save failed: ${err.message}</span>`;
+    }
+}

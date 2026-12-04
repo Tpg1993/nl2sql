@@ -39,9 +39,14 @@ graph TD
 *   **Purpose**: Intercepts sensitive data in the natural language question to protect user privacy.
 *   **Logic**: RegEx rules extract emails, phone numbers, and SSNs. They are replaced by placeholders (`PII_PARAM_0`, etc.) in the question, and mapped inside the graph state (`pii_params`) to be restored *only* during physical execution.
 
-#### 2. **Schema Retrieval (Metadata RAG)**
-*   **Purpose**: Dynamically selects relevant schema context to minimize prompt size and avoid context limit errors.
-*   **Logic**: Matches the question against the database tables using semantic text indexing (`backend/metadata_rag.py`). Only the top 3 matching tables' DDL schemas are fetched (using `sql_db_schema`), resulting in substantial RAG prompt savings.
+#### 2. **Schema Retrieval (Metadata RAG & Ontology Grounding)**
+*   **Purpose**: Dynamically selects relevant schema context to minimize prompt size and avoid context limit errors, while resolving clinical domain terminology.
+*   **Logic**: `backend/ontology.py` resolves `is_a` concept hierarchies, clinical synonyms, value mappings, and domain axioms from `semantic_layer.yaml`. `backend/metadata_rag.py` combines dense/TF-IDF similarity, ontology concept boosting, low-cardinality categorical value grounding (excluding PII columns), and relationship graph expansion to select the top 3 matching tables.
+
+#### 2.5 **Genie-Style Conversational Capabilities (`backend/genie_agents.py`)**
+*   **Ambiguity Clarification**: Detects underspecified prompts (e.g., `"top departments"`) and returns interactive clarification options before SQL generation.
+*   **Assumption Transparency & Follow-Ups**: Emits plain-English assumptions (`"How I interpreted this"`) and 3 context-aware follow-up suggestions.
+*   **Multi-Step Deep Analysis**: When `deep_research=True`, decomposes complex analytical questions into 2–3 sub-queries and synthesizes a unified report.
 
 #### 3. **SQL Query Generation**
 *   **Purpose**: Translates the user's natural language request into a valid SQL query.
@@ -121,3 +126,11 @@ Implemented in [backend/app.py](backend/app.py), the backend exposes APIs catego
 | `GET /api/config/verify-audit-ledger` | Administrators | Executes hash chain verification checks on the audit database to detect tampering. | No |
 | `GET /api/config/git-info` | Administrators | Retrieves git repository status, branch lists, and GitHub API token verification metadata. | No |
 | `POST /api/config/gitops/pr-sync` | Administrators | Commits/pushes local semantic layer modifications to origin and opens/updates a GitHub Pull Request. | No |
+| `GET /api/config/ontology` | Authenticated Users | Returns the active domain ontology (concepts, `is_a` hierarchies, synonyms, value mappings, axioms) and value-index stats. | No |
+| `POST /api/config/ontology` | Administrators | Updates ontology concepts, synonyms, value mappings, and axioms in `semantic_layer.yaml` and hot-reloads. | No |
+| `GET /api/config/benchmarks` | Administrators | Returns curated Genie NL2SQL & Ontology benchmark cases and run history. | No |
+| `POST /api/config/benchmarks/run` | Administrators | Executes Genie benchmarks against Ontology, MetadataRAG, and the SQL engine (supports `run_live_llm`). | Optional |
+| `GET /api/config/audit-daemon/status` | Administrators | Returns status and recent tamper alerts from `AuditVerificationDaemon`. | No |
+| `POST /api/config/audit-daemon/scan` | Administrators | Triggers an immediate cryptographic hash-chain integrity scan on `audit_ledger.db`. | No |
+| `GET/POST/DELETE /api/config/kpi-monitors` | Administrators | Manages and evaluates scheduled SQL KPI threshold monitors. | No |
+| `POST /api/query/stream` | Authenticated Users | Streams real-time NL2SQL agent execution stages via Server-Sent Events (SSE). | **Yes** |

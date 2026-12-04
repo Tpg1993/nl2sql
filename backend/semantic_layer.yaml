@@ -226,3 +226,85 @@ few_shot_examples:
   - question: "Find chronic diagnoses for female patients"
     sql: "SELECT DISTINCT dia.diagnosis_name FROM diagnoses dia JOIN patients p ON dia.patient_id = p.patient_id WHERE p.gender = 'Female' AND dia.is_chronic = 1;"
 
+ontology:
+  concepts:
+    InpatientEncounter:
+      is_a: Encounter
+      description: Hospital admissions requiring an overnight or inpatient stay.
+      keywords: ["inpatient", "hospitalization", "admitted"]
+      filter: "encounters.encounter_type = 'Inpatient'"
+    OutpatientEncounter:
+      is_a: Encounter
+      description: Ambulatory or clinic visits without inpatient admission.
+      keywords: ["outpatient", "clinic visit", "ambulatory"]
+      filter: "encounters.encounter_type = 'Outpatient'"
+    EmergencyEncounter:
+      is_a: Encounter
+      description: Emergency room or urgent trauma visits.
+      keywords: ["emergency", "er visit", "er", "emergency room", "urgent"]
+      filter: "encounters.encounter_type = 'Emergency'"
+    ChronicCondition:
+      is_a: Diagnosis
+      description: Long-term or persistent medical conditions.
+      keywords: ["chronic", "long-term condition", "ongoing diagnosis"]
+      filter: "diagnoses.is_chronic = 1"
+    ActivePrescription:
+      is_a: Medication
+      description: Currently active medication orders for a patient.
+      keywords: ["active medication", "active medications", "active meds", "current prescription", "currently taking"]
+      filter: "medications.is_active = 1"
+    ClinicalVitals:
+      is_a: Vital
+      description: Physiological measurements such as blood pressure, heart rate, SpO2, and BMI.
+      keywords: ["vital signs", "vitals", "bp", "blood pressure", "heart rate", "bmi"]
+
+  synonyms:
+    Provider: ["doctor", "doctors", "physician", "physicians", "clinician", "clinicians"]
+    Encounter: ["visit", "visits", "admission", "admissions", "stay", "stays"]
+    Patient: ["member", "members", "beneficiary", "beneficiaries"]
+    encounters.total_charges: ["billing", "bill", "charges", "revenue", "cost", "costs", "spend"]
+    vitals.sbp: ["systolic", "bp", "blood pressure"]
+    vitals.dbp: ["diastolic", "bp", "blood pressure"]
+    diagnoses.diagnosis_name: ["condition", "conditions", "illness", "disease"]
+
+  value_mappings:
+    Emergency Visit:
+      table: encounters
+      triggers: ["er visit", "emergency room", "emergency encounter"]
+      condition: "encounters.encounter_type = 'Emergency'"
+    Inpatient Admission:
+      table: encounters
+      triggers: ["inpatient", "admitted"]
+      condition: "encounters.encounter_type = 'Inpatient'"
+    Active Medications:
+      table: medications
+      triggers: ["active meds", "active medications", "currently prescribed"]
+      condition: "medications.is_active = 1"
+    Chronic Diagnoses:
+      table: diagnoses
+      triggers: ["chronic", "chronic disease", "chronic condition"]
+      condition: "diagnoses.is_chronic = 1"
+
+  axioms:
+    High_Blood_Pressure:
+      description: Clinical hypertension threshold defined by systolic >= 140 or diastolic >= 90.
+      triggers: ["high blood pressure", "hypertensive", "hypertension", "elevated bp"]
+      tables: ["vitals"]
+      sql_rule: "vitals.sbp >= 140 OR vitals.dbp >= 90"
+    Low_Oxygen_Saturation:
+      description: Hypoxemia indicator when SpO2 drops below 92%.
+      triggers: ["low oxygen", "hypoxia", "hypoxemia", "low spo2"]
+      tables: ["vitals"]
+      sql_rule: "vitals.spo2 < 92"
+    Obesity_Threshold:
+      description: Clinical obesity defined as BMI >= 30.
+      triggers: ["obese", "obesity", "high bmi"]
+      tables: ["vitals"]
+      sql_rule: "vitals.bmi >= 30"
+    Unpaid_Balance:
+      description: Encounters where payment status is not completed/paid.
+      triggers: ["unpaid", "pending payment", "outstanding balance"]
+      tables: ["encounters"]
+      sql_rule: "encounters.payment_status != 'Paid'"
+
+

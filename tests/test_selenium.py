@@ -167,13 +167,21 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         if not frontend_ready:
             cls.log("WARNING: Frontend server did not become responsive within 15 seconds!")
         
-        # 3. Start headless Chrome
+        # 3. Start headless Chrome (with automatic Edge fallback on ChromeDriver version mismatch)
         cls.log("Initializing headless Chrome WebDriver...")
         options = webdriver.ChromeOptions()
         options.add_argument("--headless")
         options.add_argument("--no-sandbox")
         options.add_argument("--disable-dev-shm-usage")
-        cls.driver = webdriver.Chrome(options=options)
+        try:
+            cls.driver = webdriver.Chrome(options=options)
+        except Exception as chrome_err:
+            cls.log(f"Chrome WebDriver unavailable ({chrome_err}); falling back to headless Edge WebDriver...")
+            edge_options = webdriver.EdgeOptions()
+            edge_options.add_argument("--headless")
+            edge_options.add_argument("--no-sandbox")
+            edge_options.add_argument("--disable-dev-shm-usage")
+            cls.driver = webdriver.Edge(options=edge_options)
         cls.driver.set_window_size(1400, 900)
 
     @classmethod
@@ -1738,6 +1746,169 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         self.assertNotIn("T***** B P******", result_table.text)
         self.log("-> SUCCESS: Dynamic tenant database routed correctly to ehr_data.db for default tenant.")
         
+        self._test_has_failed = False
+        self.logout()
+
+    def test_23_ontology_sidebar_and_benchmarks(self):
+        self.log("[Test 23] Testing Ontology Sidebar Inspector and Genie Benchmarks tab...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        # 1. Click Ontology sidebar tab and verify concepts & axioms render
+        onto_tab = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "tab-btn-ontology"))
+        )
+        onto_tab.click()
+
+        onto_panel = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "sidebar-ontology-panel"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "EmergencyEncounter" in onto_panel.text and "High_Blood_Pressure" in onto_panel.text
+        )
+        self.log("-> SUCCESS: Ontology sidebar rendered concepts and clinical axioms.")
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "22_Ontology_Sidebar_Inspector.png"))
+
+        # 2. Open Settings Configurator -> Benchmarks tab -> Run Benchmarks
+        settings_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "settings-toggle-btn"))
+        )
+        settings_btn.click()
+
+        bench_tab_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-benchmarks']"))
+        )
+        bench_tab_btn.click()
+
+        run_bench_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "run-benchmarks-btn"))
+        )
+        run_bench_btn.click()
+
+        bench_summary = WebDriverWait(driver, 15).until(
+            EC.visibility_of_element_located((By.ID, "benchmarks-summary"))
+        )
+        WebDriverWait(driver, 15).until(
+            lambda d: "Benchmark Score:" in bench_summary.text
+        )
+        self.assertIn("100%", bench_summary.text)
+        driver.save_screenshot(os.path.join(screenshots_dir, "23_Genie_Benchmarks_Suite.png"))
+        self.log("-> SUCCESS: Genie Benchmarks executed and rendered 100% score.")
+
+        close_btn = driver.find_element(By.ID, "close-settings-btn")
+        close_btn.click()
+
+        self._test_has_failed = False
+        self.logout()
+
+    def test_24_genie_clarification_and_deep_analysis(self):
+        self.log("[Test 24] Testing Genie Clarification flow, Assumptions, Follow-ups, and Deep Analysis toggle...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        # 1. Submit ambiguous query -> expect Clarification Card
+        input_box = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "user-input"))
+        )
+        input_box.clear()
+        input_box.send_keys("top departments")
+        driver.find_element(By.ID, "send-button").click()
+
+        clarify_card = WebDriverWait(driver, 15).until(
+            EC.visibility_of_element_located((By.CLASS_NAME, "clarification-card"))
+        )
+        self.assertIn("Clarification Needed", clarify_card.text)
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "24_Genie_Clarification_Card.png"))
+        self.log("-> SUCCESS: Clarification card displayed with interactive option chips.")
+
+        # 2. Click a clarification chip -> expect SQL result + Assumptions + Follow-ups
+        chip = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CLASS_NAME, "clarify-chip"))
+        )
+        chip.click()
+
+        WebDriverWait(driver, 45).until(
+            EC.visibility_of_element_located((By.CLASS_NAME, "result-table"))
+        )
+        assumptions_box = WebDriverWait(driver, 15).until(
+            EC.visibility_of_element_located((By.CLASS_NAME, "assumptions-box"))
+        )
+        self.assertIn("How I interpreted this", assumptions_box.text)
+        followup_chips = driver.find_elements(By.CLASS_NAME, "followup-chip")
+        self.assertGreaterEqual(len(followup_chips), 1)
+        driver.save_screenshot(os.path.join(screenshots_dir, "25_Genie_Assumptions_and_Followups.png"))
+        self.log("-> SUCCESS: Assumptions box and Follow-up chips rendered.")
+
+        # 3. Verify Deep Analysis toggle button state
+        deep_btn = driver.find_element(By.ID, "deep-research-toggle")
+        deep_btn.click()
+        self.assertIn("active", deep_btn.get_attribute("class"))
+        self.log("-> SUCCESS: Deep Analysis mode toggle verified.")
+
+        self._test_has_failed = False
+        self.logout()
+
+    def test_25_ontology_editor_and_live_benchmark_ui(self):
+        self.log("[Test 25] Testing Admin Ontology Editor tab and Benchmark Live LLM toggle...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        settings_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "settings-toggle-btn"))
+        )
+        settings_btn.click()
+
+        # 1. Open Ontology Editor tab and verify JSON editor loads & saves
+        onto_editor_tab = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-ontology']"))
+        )
+        onto_editor_tab.click()
+
+        editor = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "ontology-json-editor"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "EmergencyEncounter" in editor.get_attribute("value")
+        )
+        driver.find_element(By.ID, "save-ontology-btn").click()
+
+        status_el = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "ontology-editor-status"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "Ontology updated" in status_el.text
+        )
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "26_Ontology_Editor_UI.png"))
+
+        # 2. Verify Live LLM Mode toggle exists in Benchmarks tab
+        bench_tab_btn = driver.find_element(By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-benchmarks']")
+        bench_tab_btn.click()
+        live_toggle = WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.ID, "benchmarks-live-llm-toggle"))
+        )
+        self.assertFalse(live_toggle.is_selected())
+
+        driver.find_element(By.ID, "close-settings-btn").click()
         self._test_has_failed = False
         self.logout()
 

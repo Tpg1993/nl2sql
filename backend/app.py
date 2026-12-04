@@ -4,6 +4,7 @@ import time
 import re
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import inspect
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -173,24 +174,40 @@ def apply_policy_masking(parsed_data, sql_query, user_context, agent):
             break
             
     abac_passed = True
+    abac_pairs = []
     if active_abac:
-        user_attr_name = active_abac["attribute_match"]["user_attribute"]
-        user_attr_val = user_context.get("attributes", {}).get(user_attr_name)
-        db_col = active_abac["attribute_match"]["db_column"]
-        
-        # Check if db_col is in select columns
-        db_col_idx = -1
+        if "attribute_matches" in active_abac and isinstance(active_abac["attribute_matches"], list):
+            abac_pairs = active_abac["attribute_matches"]
+        elif "attribute_match" in active_abac:
+            abac_pairs = [active_abac["attribute_match"]]
+
+        for pair in abac_pairs:
+            u_attr = pair["user_attribute"]
+            u_val = user_context.get("attributes", {}).get(u_attr)
+            d_col = pair["db_column"]
+
+            d_col_idx = -1
+            for idx, (col_part, _) in enumerate(col_classifications):
+                if col_part.lower() == d_col.lower():
+                    d_col_idx = idx
+                    break
+
+            if d_col_idx == -1:
+                filter_pattern = rf"\b{re.escape(d_col)}\b\s*=\s*['\"]?{re.escape(str(u_val))}['\"]?"
+                in_pattern = rf"\b{re.escape(d_col)}\b\s+in\s*\(\s*['\"]?{re.escape(str(u_val))}['\"]?\s*\)"
+                if not (re.search(filter_pattern, sql_query, re.IGNORECASE) or re.search(in_pattern, sql_query, re.IGNORECASE)):
+                    abac_passed = False
+                    break
+
+    # Keep legacy single-pair variables for tuple/list row indexing
+    db_col = abac_pairs[0]["db_column"] if abac_pairs else ""
+    user_attr_val = user_context.get("attributes", {}).get(abac_pairs[0]["user_attribute"]) if abac_pairs else None
+    db_col_idx = -1
+    if db_col:
         for idx, (col_part, _) in enumerate(col_classifications):
             if col_part.lower() == db_col.lower():
                 db_col_idx = idx
                 break
-                
-        # If db_col is selected, we evaluate per-row. Otherwise, check SQL filter
-        if db_col_idx == -1:
-            filter_pattern = rf"\b{re.escape(db_col)}\b\s*=\s*{re.escape(str(user_attr_val))}"
-            in_pattern = rf"\b{re.escape(db_col)}\b\s+in\s*\(\s*{re.escape(str(user_attr_val))}\s*\)"
-            if not (re.search(filter_pattern, sql_query, re.IGNORECASE) or re.search(in_pattern, sql_query, re.IGNORECASE)):
-                abac_passed = False
 
     # Perform dynamic masking on rows
     masked_data = []
@@ -233,6 +250,11 @@ def apply_policy_masking(parsed_data, sql_query, user_context, agent):
             return "****-**-**"
         elif rule == "redact":
             return "[RESTRICTED]"
+        elif rule == "hash_sha256":
+            import hashlib
+            salt = os.environ.get("PII_HASH_SALT", "nl2sql_enterprise_salt")
+            digest = hashlib.sha256(f"{salt}:{val_str}".encode("utf-8")).hexdigest()[:16]
+            return f"HASH_{digest}"
         return val
 
     for row in parsed_data:
@@ -240,18 +262,16 @@ def apply_policy_masking(parsed_data, sql_query, user_context, agent):
         
         # If parsed_data is list of dicts
         if isinstance(row, dict):
-            row_db_val = None
-            found_db_col = False
-            if active_abac:
-                for k, v in row.items():
-                    clean_k = k.split('.')[-1].strip('`"\'').lower()
-                    if clean_k == db_col.lower():
-                        row_db_val = v
-                        found_db_col = True
-                        break
-            if active_abac and found_db_col:
-                if str(row_db_val) != str(user_attr_val):
-                    row_abac_passed = False
+            if active_abac and abac_pairs:
+                for pair in abac_pairs:
+                    d_col_l = pair["db_column"].lower()
+                    u_val = user_context.get("attributes", {}).get(pair["user_attribute"])
+                    for k, v in row.items():
+                        clean_k = k.split('.')[-1].strip('`"\'').lower()
+                        if clean_k == d_col_l:
+                            if str(v) != str(u_val):
+                                row_abac_passed = False
+                            break
             
             new_row = {}
             for k, v in row.items():
@@ -327,15 +347,22 @@ except Exception as e:
 # Initialize cryptographic audit ledger
 try:
     from .audit_ledger import AuditLedger
+    from .governance_daemon import AuditVerificationDaemon, KPIMonitorService
     audit_ledger = AuditLedger()
+    audit_daemon = AuditVerificationDaemon(audit_ledger)
+    kpi_service = KPIMonitorService()
 except Exception as e:
     print(f"Error initializing audit ledger: {e}")
     audit_ledger = None
+    audit_daemon = None
+    kpi_service = None
 
 
 class QueryRequest(BaseModel):
     question: str
     thread_id: str | None = None
+    skip_clarification: bool = False
+    deep_research: bool = False
 
 
 class FeedbackRequest(BaseModel):
@@ -990,6 +1017,7 @@ def run_query(request: Request, query_req: QueryRequest, current_user: dict = De
             from .few_shot_library import FewShotLibrary
             agent.semantic_layer = SemanticLayer(yaml_path)
             agent.metadata_rag = MetadataRAG(agent.engine, yaml_path)
+            agent.ontology = agent.metadata_rag.ontology
             agent.few_shot_library = FewShotLibrary(yaml_path)
         except Exception as reload_err:
             print(f"[Testing Hot-Reload] Failed to reload configurations: {reload_err}")
@@ -1007,8 +1035,8 @@ def run_query(request: Request, query_req: QueryRequest, current_user: dict = De
 
     tenant_id = current_user.get("attributes", {}).get("tenant_id")
 
-    # 1. Attempt to serve from Cache
-    if cache_manager:
+    # 1. Attempt to serve from Cache (skip cache for deep_research mode)
+    if cache_manager and not query_req.deep_research:
         cached = cache_manager.get(query_req.question, tenant_id=tenant_id)
         if cached:
             elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
@@ -1084,8 +1112,47 @@ def run_query(request: Request, query_req: QueryRequest, current_user: dict = De
 
     # 2. Run agent if cache miss
     try:
-        res = agent.query_detailed(query_req.question, user_context=current_user, thread_id=query_req.thread_id)
+        res = agent.query_detailed(
+            query_req.question,
+            user_context=current_user,
+            thread_id=query_req.thread_id,
+            skip_clarification=query_req.skip_clarification,
+            deep_research=query_req.deep_research,
+        )
         elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
+
+        if res.get("needs_clarification"):
+            return {
+                "query": "",
+                "result": [],
+                "summary": res.get("clarification_question", ""),
+                "tokens": None,
+                "success": True,
+                "cached": False,
+                "latency_ms": elapsed_ms,
+                "latency_breakdown": res.get("latency_breakdown", {}),
+                "model": res.get("model", "gpt-4o-mini"),
+                "retries": 0,
+                "is_expert_matched": False,
+                "lineage": {},
+                "estimated_cost": 0.0,
+                "retrieved_tables": [],
+                "rag_savings_pct": 0.0,
+                "retrieved_few_shots": [],
+                "scan_breakdown": [],
+                "optimizer_advisories": [],
+                "raw_plan": "",
+                "needs_clarification": True,
+                "clarification_question": res.get("clarification_question", ""),
+                "clarification_options": res.get("clarification_options", []),
+                "ontology_matches": {},
+                "matched_values": [],
+                "assumptions": [],
+                "followups": [],
+                "research_steps": [],
+                "error": None,
+            }
+
         raw_result = res["result"]
         conversational_summary = res.get("summary", "")
         
@@ -1105,8 +1172,8 @@ def run_query(request: Request, query_req: QueryRequest, current_user: dict = De
             except Exception:
                 parsed_data = raw_result
 
-        # 3. Store in Cache if successfully executed (unmasked raw data)
-        if success and cache_manager:
+        # 3. Store in Cache if successfully executed (unmasked raw data, skip deep_research)
+        if success and cache_manager and not query_req.deep_research:
             cached_tokens_payload = {**(res["tokens"] or {})} if res["tokens"] else {}
             cached_tokens_payload["model"] = res.get("model", "gpt-4o-mini")
             cached_tokens_payload["retries"] = res.get("retries", 0)
@@ -1164,6 +1231,14 @@ def run_query(request: Request, query_req: QueryRequest, current_user: dict = De
             "scan_breakdown": res.get("scan_breakdown", []),
             "optimizer_advisories": res.get("optimizer_advisories", []),
             "raw_plan": res.get("raw_plan", ""),
+            "needs_clarification": False,
+            "clarification_question": "",
+            "clarification_options": [],
+            "ontology_matches": res.get("ontology_matches", {}),
+            "matched_values": res.get("matched_values", []),
+            "assumptions": res.get("assumptions", []),
+            "followups": res.get("followups", []),
+            "research_steps": res.get("research_steps", []),
             "error": error_message
         }
     except Exception as e:
@@ -1314,3 +1389,189 @@ def submit_feedback(feedback_req: FeedbackRequest, current_user: dict = Depends(
         return {"success": True, "message": "Feedback submitted successfully."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/config/ontology")
+def get_ontology_config(current_user: dict = Depends(get_current_user)):
+    """Returns the active domain ontology (concepts, synonyms, value mappings, axioms) and value-index stats."""
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent is not initialized.")
+    try:
+        summary = agent.ontology.get_ontology_summary()
+        summary["value_index_stats"] = agent.metadata_rag.get_value_index_stats()
+        return summary
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class OntologyUpdatePayload(BaseModel):
+    concepts: dict = {}
+    synonyms: dict = {}
+    value_mappings: dict = {}
+    axioms: dict = {}
+
+
+@app.post("/api/config/ontology")
+def update_ontology_config(payload: OntologyUpdatePayload, current_user: dict = Depends(get_current_user)):
+    """Updates the ontology section of semantic_layer.yaml and hot-reloads OntologyLayer & MetadataRAG."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Only Administrators can modify ontology.")
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent is not initialized.")
+    try:
+        import yaml
+        from .ontology import OntologyLayer
+        from .metadata_rag import MetadataRAG
+
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        yaml_path = os.path.join(base_dir, "semantic_layer.yaml")
+        with open(yaml_path, "r", encoding="utf-8") as f:
+            config_data = yaml.safe_load(f) or {}
+
+        config_data["ontology"] = {
+            "concepts": payload.concepts,
+            "synonyms": payload.synonyms,
+            "value_mappings": payload.value_mappings,
+            "axioms": payload.axioms,
+        }
+        with open(yaml_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(config_data, f, sort_keys=False, allow_unicode=True)
+
+        agent.metadata_rag = MetadataRAG(agent.engine, yaml_path)
+        agent.ontology = agent.metadata_rag.ontology
+        return {"success": True, "message": "Ontology updated and hot-reloaded.", "stats": agent.ontology.get_ontology_summary()["stats"]}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/config/benchmarks")
+def get_genie_benchmarks(current_user: dict = Depends(get_current_user)):
+    """Returns curated Genie NL2SQL & Ontology benchmark cases."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Only Administrators can view benchmarks.")
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent is not initialized.")
+    from .benchmarks import GenieBenchmarkRunner
+    runner = GenieBenchmarkRunner(agent)
+    return {"benchmarks": runner.get_benchmarks(), "history": runner.get_history()}
+
+
+class BenchmarkRunRequest(BaseModel):
+    run_live_llm: bool = False
+
+
+@app.post("/api/config/benchmarks/run")
+def run_genie_benchmarks(req: BenchmarkRunRequest = BenchmarkRunRequest(), current_user: dict = Depends(get_current_user)):
+    """Executes Genie benchmarks against Ontology, MetadataRAG, and SQL engine."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Only Administrators can run benchmarks.")
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent is not initialized.")
+    try:
+        from .benchmarks import GenieBenchmarkRunner
+        runner = GenieBenchmarkRunner(agent)
+        res = runner.run_benchmarks(run_live_llm=req.run_live_llm)
+        res["history"] = runner.get_history()
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/config/audit-daemon/status")
+def get_audit_daemon_status(current_user: dict = Depends(get_current_user)):
+    """Returns status and recent tamper alerts from the Audit Verification Daemon."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not audit_daemon:
+        raise HTTPException(status_code=500, detail="Audit daemon not initialized.")
+    return audit_daemon.get_status()
+
+
+@app.post("/api/config/audit-daemon/scan")
+def run_audit_daemon_scan(current_user: dict = Depends(get_current_user)):
+    """Triggers an immediate cryptographic hash-chain verification scan."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not audit_daemon:
+        raise HTTPException(status_code=500, detail="Audit daemon not initialized.")
+    return audit_daemon.scan_once()
+
+
+class KPIMonitorPayload(BaseModel):
+    name: str
+    question: str
+    sql_query: str
+    threshold_op: str = ">"
+    threshold_value: float = 0.0
+    schedule_cron: str = "0 8 * * *"
+
+
+@app.get("/api/config/kpi-monitors")
+def list_kpi_monitors(current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not kpi_service:
+        raise HTTPException(status_code=500, detail="KPI monitor service not initialized.")
+    return {"monitors": kpi_service.list_monitors()}
+
+
+@app.post("/api/config/kpi-monitors")
+def create_kpi_monitor(payload: KPIMonitorPayload, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not kpi_service:
+        raise HTTPException(status_code=500, detail="KPI monitor service not initialized.")
+    if agent:
+        agent.audit_sql_query(payload.sql_query)
+    return kpi_service.create_monitor(
+        name=payload.name,
+        question=payload.question,
+        sql_query=payload.sql_query,
+        threshold_op=payload.threshold_op,
+        threshold_value=payload.threshold_value,
+        schedule_cron=payload.schedule_cron,
+    )
+
+
+@app.post("/api/config/kpi-monitors/run")
+def run_kpi_monitors(current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not kpi_service or not agent:
+        raise HTTPException(status_code=500, detail="KPI monitor service or agent not initialized.")
+    return {"evaluations": kpi_service.evaluate_all(agent.engine)}
+
+
+@app.delete("/api/config/kpi-monitors/{monitor_id}")
+def delete_kpi_monitor(monitor_id: int, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not kpi_service:
+        raise HTTPException(status_code=500, detail="KPI monitor service not initialized.")
+    return {"deleted": kpi_service.delete_monitor(monitor_id)}
+
+
+@app.post("/api/query/stream")
+def stream_query(query_req: QueryRequest, current_user: dict = Depends(get_current_user)):
+    """Streams real-time NL2SQL agent stages via Server-Sent Events (SSE)."""
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent is not initialized.")
+    if not query_req.question.strip():
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    import json
+
+    def event_generator():
+        yield f"event: stage\ndata: {json.dumps({'stage': 'ontology_rag', 'message': 'Resolving ontology concepts & schema...'})}\n\n"
+        onto = agent.ontology.resolve_concepts(query_req.question)
+        yield f"event: stage\ndata: {json.dumps({'stage': 'sql_generation', 'message': 'Generating & auditing SQL...', 'resolved_tables': onto.get('resolved_tables', [])})}\n\n"
+        res = agent.query_detailed(
+            query_req.question,
+            user_context=current_user,
+            thread_id=query_req.thread_id,
+            skip_clarification=query_req.skip_clarification,
+            deep_research=query_req.deep_research,
+        )
+        yield f"event: complete\ndata: {json.dumps({'stage': 'complete', 'query': res.get('query', ''), 'summary': res.get('summary', ''), 'needs_clarification': res.get('needs_clarification', False), 'assumptions': res.get('assumptions', []), 'followups': res.get('followups', [])})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
