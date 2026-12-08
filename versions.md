@@ -4,7 +4,14 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v26_enterprise_ontology_governance_and_streaming](#v26_enterprise_ontology_governance_and_streaming) (Current Active Branch)
+## [v27_semantic_intelligence_and_vector_rag](#v27_semantic_intelligence_and_vector_rag) (Current Active Branch)
+*   **Release Focus**: Enterprise Persistent Vector Few-Shot Library & Automated Semantic Discovery (Metrics, Few-Shots, Synonyms).
+*   **Persistent Vector Few-Shot Library (`backend/few_shot_library.py`, `backend/vector_store.py`)**: Integrated `FewShotLibrary` with `PersistentVectorStore` (`vector_index.db`) for content-hash-cached embeddings, TF-IDF vector persistence, and incremental `add_example()` ingestion.
+*   **Semantic Intelligence Engine (`backend/semantic_discovery.py`)**: Mines `audit_ledger.db` and `query_feedback` using SQLGlot AST analysis to recommend Candidate Metrics, Candidate Few-Shot Examples, and Candidate Ontology Synonyms.
+*   **Admin Discovery & Approval Workflow (`backend/app.py`, `frontend/`)**: Added `GET /api/config/discover-intelligence`, `POST /api/config/approve-candidate` (with hot-reload), and the **Intelligence** tab (`#tab-intelligence`) in the Semantic Configurator.
+*   **Verification**: 78 unit tests passed (including `tests/test_semantic_intelligence.py`) and Selenium E2E `test_26_semantic_intelligence_tab` verified with screenshot `27_Semantic_Intelligence_Discovery.png`.
+
+## [v26_enterprise_ontology_governance_and_streaming](#v26_enterprise_ontology_governance_and_streaming)
 *   **Release Focus**: Interactive Ontology Editor, Live LLM Benchmark History, Dynamic Multi-Attribute ABAC & Salted Hashing, Tamper-Alert Audit Daemon, Scheduled KPI Monitors, Persistent Vector Store, and SSE Query Streaming.
 *   **Interactive Ontology Editor & Live Benchmarks (`backend/app.py`, `backend/benchmarks.py`, `frontend/`)**: Added `POST /api/config/ontology` with hot-reload + Admin Configurator JSON editor tab (`#tab-ontology`), plus `run_live_llm` result-set verification and SQLite `benchmark_history` persistence (`backend/benchmarks.db`).
 *   **Dynamic Row-Level ABAC & Salted Hashing (`backend/app.py`)**: Extended `apply_policy_masking` to support multi-attribute `attribute_matches` policies and deterministic salted SHA-256 `hash_sha256` column anonymization.

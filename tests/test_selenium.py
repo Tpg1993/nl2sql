@@ -1796,7 +1796,7 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
             EC.visibility_of_element_located((By.ID, "benchmarks-summary"))
         )
         WebDriverWait(driver, 15).until(
-            lambda d: "Benchmark Score:" in bench_summary.text
+            lambda d: "Benchmark Score" in bench_summary.text
         )
         self.assertIn("100%", bench_summary.text)
         driver.save_screenshot(os.path.join(screenshots_dir, "23_Genie_Benchmarks_Suite.png"))
@@ -1907,6 +1907,41 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
             EC.presence_of_element_located((By.ID, "benchmarks-live-llm-toggle"))
         )
         self.assertFalse(live_toggle.is_selected())
+
+        driver.find_element(By.ID, "close-settings-btn").click()
+        self._test_has_failed = False
+        self.logout()
+
+    def test_26_semantic_intelligence_tab(self):
+        self.log("[Test 26] Testing Semantic Intelligence & Auto-Discovery tab in Admin Configurator...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        settings_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "settings-toggle-btn"))
+        )
+        settings_btn.click()
+
+        intel_tab = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-intelligence']"))
+        )
+        intel_tab.click()
+
+        banner = WebDriverWait(driver, 15).until(
+            EC.visibility_of_element_located((By.ID, "vector-library-stats-banner"))
+        )
+        WebDriverWait(driver, 15).until(
+            lambda d: "Vector Few-Shot Library:" in banner.text
+        )
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "27_Semantic_Intelligence_Discovery.png"))
+        self.log("-> SUCCESS: Semantic Intelligence & Vector Few-Shot stats rendered.")
 
         driver.find_element(By.ID, "close-settings-btn").click()
         self._test_has_failed = False

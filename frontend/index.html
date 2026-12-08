@@ -247,6 +247,7 @@
                     <button class="settings-tab-btn" data-tab="tab-gitops">GitOps PR Sync</button>
                     <button class="settings-tab-btn" data-tab="tab-ontology">Ontology</button>
                     <button class="settings-tab-btn" data-tab="tab-benchmarks">Benchmarks</button>
+                    <button class="settings-tab-btn" data-tab="tab-intelligence">Intelligence</button>
                 </div>
                 
                 <div class="settings-content-container">
@@ -414,6 +415,20 @@
                             Click "Run Benchmark Suite" to evaluate Ontology concept resolution, Metadata RAG table recall, and SQL execution accuracy.
                         </div>
                         <div id="benchmarks-results-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+                    </div>
+
+                    <!-- Semantic Intelligence & Auto-Discovery Tab -->
+                    <div class="settings-tab-content" id="tab-intelligence">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                            <h3>Semantic Intelligence & Auto-Discovery</h3>
+                            <button class="action-btn" id="scan-intelligence-btn" style="background: rgba(139, 92, 246, 0.2); border-color: rgba(139, 92, 246, 0.4); color: #c4b5fd;">
+                                <i class="fa-solid fa-magnifying-glass-chart"></i> Scan Query Logs
+                            </button>
+                        </div>
+                        <div id="vector-library-stats-banner" style="margin-bottom: 12px; padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); font-size: 0.8rem; color: var(--text-secondary);">
+                            Click "Scan Query Logs" to inspect Persistent Vector Few-Shot Library stats and discover candidate metrics, few-shots, and synonyms.
+                        </div>
+                        <div id="intelligence-candidates-list" style="display:flex; flex-direction:column; gap:10px;"></div>
                     </div>
                 </div>
             </div>

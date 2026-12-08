@@ -98,9 +98,22 @@ function loadChatSessions() {
         older: []
     };
     
+    const parseSessionDate = (ts) => {
+        if (!ts) return new Date(0);
+        const ddmmyyyy = String(ts).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+        if (ddmmyyyy) {
+            const d = parseInt(ddmmyyyy[1], 10);
+            const m = parseInt(ddmmyyyy[2], 10) - 1;
+            const y = parseInt(ddmmyyyy[3], 10);
+            const candidate = new Date(y, m, d);
+            if (!isNaN(candidate.getTime())) return candidate;
+        }
+        return new Date(ts);
+    };
+
     sessions.forEach(session => {
         try {
-            const dateObj = new Date(session.timestamp);
+            const dateObj = parseSessionDate(session.timestamp);
             const dateStr = dateObj.toDateString();
             if (dateStr === todayStr) {
                 groups.today.push(session);
@@ -313,6 +326,16 @@ window.addEventListener("DOMContentLoaded", () => {
     const saveOntoBtn = document.getElementById("save-ontology-btn");
     if (saveOntoBtn) {
         saveOntoBtn.addEventListener("click", saveOntologyEditorUI);
+    }
+
+    // Semantic Intelligence & Auto-Discovery
+    const scanIntelBtn = document.getElementById("scan-intelligence-btn");
+    if (scanIntelBtn) {
+        scanIntelBtn.addEventListener("click", scanIntelligenceUI);
+    }
+    const intelTabBtn = document.querySelector(".settings-tab-btn[data-tab='tab-intelligence']");
+    if (intelTabBtn) {
+        intelTabBtn.addEventListener("click", scanIntelligenceUI);
     }
 
     const xSelect = document.getElementById("chart-x-select");
@@ -3338,5 +3361,101 @@ async function saveOntologyEditorUI() {
         statusEl.innerHTML = `<span style="color:#4ade80;"><i class="fa-solid fa-check"></i> ${data.message}</span>`;
     } catch (err) {
         statusEl.innerHTML = `<span style="color:#f87171;">Save failed: ${err.message}</span>`;
+    }
+}
+
+
+async function scanIntelligenceUI() {
+    const bannerEl = document.getElementById("vector-library-stats-banner");
+    const listEl = document.getElementById("intelligence-candidates-list");
+    if (!bannerEl || !listEl) return;
+
+    bannerEl.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Scanning audit logs, feedback, and persistent vector index...`;
+    listEl.innerHTML = "";
+    try {
+        const res = await fetch(`${API_BASE}/config/discover-intelligence`, { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const stats = data.vector_library_stats || {};
+
+        bannerEl.innerHTML = `
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                <span><strong>Vector Few-Shot Library:</strong> ${stats.total_examples || 0} examples | ${stats.vector_store_count || 0} persisted vectors (<code style="color:#c4b5fd;">${stats.backend_mode || 'tfidf_persistent'}</code>)</span>
+                <span style="color:var(--text-muted);">Scanned: ${data.scanned_audit_count || 0} audit logs, ${data.scanned_feedback_count || 0} feedback rows</span>
+            </div>
+        `;
+
+        const metrics = data.candidate_metrics || [];
+        const fewShots = data.candidate_few_shots || [];
+        const synonyms = data.candidate_synonyms || [];
+
+        let html = "";
+        if (metrics.length === 0 && fewShots.length === 0 && synonyms.length === 0) {
+            html = `<div style="font-size:0.8rem; color:var(--text-muted); padding:8px;">No new unpromoted candidates discovered yet. Run more queries or submit positive feedback to generate recommendations.</div>`;
+        }
+
+        metrics.forEach((m, idx) => {
+            const payloadStr = encodeURIComponent(JSON.stringify(m));
+            html += `
+                <div class="ontology-card" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <div>
+                        <div style="font-weight:600; color:#4ade80;">Candidate Metric: ${m.name} (freq: ${m.frequency})</div>
+                        <code style="font-size:0.72rem; color:#93c5fd;">${m.formula}</code>
+                    </div>
+                    <button class="action-btn" onclick="approveCandidateUI('metric', '${payloadStr}', this)" style="white-space:nowrap;">Approve & Promote</button>
+                </div>
+            `;
+        });
+
+        fewShots.forEach((fs) => {
+            const payloadStr = encodeURIComponent(JSON.stringify(fs));
+            html += `
+                <div class="ontology-card" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <div>
+                        <div style="font-weight:600; color:#60a5fa;">Candidate Few-Shot: "${fs.question}"</div>
+                        <code style="font-size:0.72rem; color:#cbd5e1;">${fs.sql}</code>
+                    </div>
+                    <button class="action-btn" onclick="approveCandidateUI('few_shot', '${payloadStr}', this)" style="white-space:nowrap;">Approve & Promote</button>
+                </div>
+            `;
+        });
+
+        synonyms.forEach((s) => {
+            const payloadStr = encodeURIComponent(JSON.stringify(s));
+            html += `
+                <div class="ontology-card" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <div>
+                        <div style="font-weight:600; color:#fbbf24;">Candidate Synonym: "${s.synonym}" → ${s.target}</div>
+                        <div style="font-size:0.72rem; color:var(--text-secondary);">${s.reason}</div>
+                    </div>
+                    <button class="action-btn" onclick="approveCandidateUI('synonym', '${payloadStr}', this)" style="white-space:nowrap;">Approve & Promote</button>
+                </div>
+            `;
+        });
+
+        listEl.innerHTML = html;
+    } catch (err) {
+        bannerEl.innerHTML = `<span style="color:#f87171;">Intelligence scan failed: ${err.message}</span>`;
+    }
+}
+
+async function approveCandidateUI(candidateType, encodedPayload, btnEl) {
+    try {
+        const payload = JSON.parse(decodeURIComponent(encodedPayload));
+        const headers = getAuthHeaders();
+        headers["Content-Type"] = "application/json";
+        const res = await fetch(`${API_BASE}/config/approve-candidate`, {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify({ candidate_type: candidateType, payload })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (btnEl) {
+            btnEl.textContent = "Promoted!";
+            btnEl.disabled = true;
+            btnEl.style.color = "#4ade80";
+        }
+    } catch (err) {
+        alert("Failed to promote candidate: " + err.message);
     }
 }

@@ -42,8 +42,8 @@ This document outlines the planned future enhancements and next-generation featu
 
 ---
 
-## 4. LLM & Semantic Layer Intelligence
+## 4. LLM & Semantic Layer Intelligence [Completed]
 
-### 3.1 Vector Database Few-Shot Library
-* **Scalable RAG**: Replace the local TF-IDF matcher with a vector database index (e.g. Chroma/Pinecone) for low-latency similarity searches across thousands of curated few-shot examples.
-* **Auto-Discovery of Metrics**: Periodically parse query history logs to automatically recommend new metric definitions to the Semantic Layer configuration.
+### 4.1 Vector Database Few-Shot Library & Auto-Discovery
+* [x] **Scalable RAG**: Integrated `FewShotLibrary` (`backend/few_shot_library.py`) with `PersistentVectorStore` (`backend/vector_store.py`) for persistent vector indexing and incremental ingestion.
+* [x] **Auto-Discovery of Metrics, Few-Shots & Synonyms**: Implemented `SemanticDiscoveryEngine` (`backend/semantic_discovery.py`) mining `audit_ledger.db` and `query_feedback` via SQLGlot AST parsing, exposed via `/api/config/discover-intelligence` and `/api/config/approve-candidate` with Admin UI approval workflow.

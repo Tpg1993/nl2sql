@@ -1,8 +1,10 @@
 import os
 import re
 import math
+import hashlib
 import yaml
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
+from .vector_store import PersistentVectorStore
 
 class TFIDFSimilarityMatcher:
     """A local term frequency-inverse document frequency matcher for questions."""
@@ -88,9 +90,9 @@ class TFIDFSimilarityMatcher:
 
 class FewShotLibrary:
     """Manages the registration and similarity matching of few-shot natural language
-    to SQL query translation examples.
+    to SQL query translation examples, backed by PersistentVectorStore for enterprise scale.
     """
-    def __init__(self, semantic_layer_path: str = None) -> None:
+    def __init__(self, semantic_layer_path: str = None, vector_db_path: Optional[str] = None) -> None:
         if semantic_layer_path is None:
             base_dir = os.path.dirname(os.path.abspath(__file__))
             semantic_layer_path = os.path.join(base_dir, "semantic_layer.yaml")
@@ -99,10 +101,13 @@ class FewShotLibrary:
         self.examples = []
         self.embeddings = None
         self.example_embeddings = []
+        self.vector_store = PersistentVectorStore(db_path=vector_db_path)
+        self.namespace = "few_shots"
         
         self.load_examples()
         self.tfidf_matcher = TFIDFSimilarityMatcher(self.examples, self._stem, self._tokenize)
         self.init_embeddings()
+        self._sync_tfidf_to_vector_store()
 
     def load_examples(self) -> None:
         """Loads target query translation mappings from semantic_layer.yaml."""
@@ -135,14 +140,26 @@ class FewShotLibrary:
                 from langchain_openai import OpenAIEmbeddings
                 self.embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
                 
-                # Precompute example question embeddings for fast online retrieval
-                texts = [ex.get("question", "") for ex in self.examples]
-                embs = self.embeddings.embed_documents(texts)
-                
+                # Precompute or load cached example question embeddings from PersistentVectorStore
                 self.example_embeddings = []
-                for ex, emb in zip(self.examples, embs):
-                    self.example_embeddings.append((ex, emb))
-                print(f"[FewShotLibrary] Precomputed embeddings for {len(self.example_embeddings)} examples.")
+                to_embed_indices = []
+                to_embed_texts = []
+                for idx, ex in enumerate(self.examples):
+                    q_text = ex.get("question", "")
+                    item_id = hashlib.sha256(q_text.encode("utf-8")).hexdigest()[:16]
+                    cached_emb = self.vector_store.get_if_unchanged(self.namespace, item_id, q_text)
+                    if cached_emb is not None:
+                        self.example_embeddings.append((ex, cached_emb))
+                    else:
+                        to_embed_indices.append((idx, ex, item_id, q_text))
+                        to_embed_texts.append(q_text)
+
+                if to_embed_texts:
+                    embs = self.embeddings.embed_documents(to_embed_texts)
+                    for (_, ex, item_id, q_text), emb in zip(to_embed_indices, embs):
+                        self.vector_store.upsert(self.namespace, item_id, q_text, emb, {"sql": ex.get("sql", "")})
+                        self.example_embeddings.append((ex, emb))
+                print(f"[FewShotLibrary] Loaded {len(self.example_embeddings)} persistent embeddings ({len(to_embed_texts)} newly computed).")
             else:
                 print("[FewShotLibrary] No OPENAI_API_KEY found. Defaulting to local TF-IDF Cosine similarity.")
         except Exception as e:
@@ -199,3 +216,46 @@ class FewShotLibrary:
                 
         # TF-IDF Cosine Similarity Fallback
         return self.tfidf_matcher.match(question, top_k=top_k)
+
+    def _sync_tfidf_to_vector_store(self) -> None:
+        """Persists local TF-IDF vocabulary vectors into PersistentVectorStore when OpenAI embeddings are inactive."""
+        if not self.examples or self.example_embeddings:
+            return
+        vocab = sorted(self.tfidf_matcher.index.get("idf", {}).keys())
+        if not vocab:
+            return
+        for ex in self.examples:
+            q_text = ex.get("question", "")
+            item_id = "tfidf_" + hashlib.sha256(q_text.encode("utf-8")).hexdigest()[:16]
+            if self.vector_store.get_if_unchanged("few_shots_tfidf", item_id, q_text) is not None:
+                continue
+            tokens = self._tokenize(q_text)
+            tf = {}
+            for t in tokens:
+                tf[t] = tf.get(t, 0) + 1
+            vec = [tf.get(term, 0) * self.tfidf_matcher.index["idf"].get(term, 1.0) for term in vocab]
+            self.vector_store.upsert("few_shots_tfidf", item_id, q_text, vec, {"sql": ex.get("sql", "")})
+
+    def add_example(self, question: str, sql: str) -> None:
+        """Dynamically registers a new few-shot example and updates the persistent index."""
+        self.examples.append({"question": question, "sql": sql})
+        self.tfidf_matcher = TFIDFSimilarityMatcher(self.examples, self._stem, self._tokenize)
+        if self.embeddings:
+            try:
+                emb = self.embeddings.embed_query(question)
+                item_id = hashlib.sha256(question.encode("utf-8")).hexdigest()[:16]
+                self.vector_store.upsert(self.namespace, item_id, question, emb, {"sql": sql})
+                self.example_embeddings.append(({"question": question, "sql": sql}, emb))
+                return
+            except Exception:
+                pass
+        self._sync_tfidf_to_vector_store()
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Returns persistent vector library statistics."""
+        ns = self.namespace if (self.embeddings and self.example_embeddings) else "few_shots_tfidf"
+        return {
+            "total_examples": len(self.examples),
+            "vector_store_count": self.vector_store.count(ns),
+            "backend_mode": "openai_persistent" if (self.embeddings and self.example_embeddings) else "tfidf_persistent",
+        }

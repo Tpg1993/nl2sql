@@ -1575,3 +1575,57 @@ def stream_query(query_req: QueryRequest, current_user: dict = Depends(get_curre
         yield f"event: complete\ndata: {json.dumps({'stage': 'complete', 'query': res.get('query', ''), 'summary': res.get('summary', ''), 'needs_clarification': res.get('needs_clarification', False), 'assumptions': res.get('assumptions', []), 'followups': res.get('followups', [])})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
+class CandidateApprovalPayload(BaseModel):
+    candidate_type: str  # 'metric' | 'few_shot' | 'synonym'
+    payload: dict
+
+
+@app.get("/api/config/discover-intelligence")
+def discover_semantic_intelligence(current_user: dict = Depends(get_current_user)):
+    """Mines audit logs and positive feedback for candidate Metrics, Few-Shots, and Synonyms."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent is not initialized.")
+    try:
+        from .semantic_discovery import SemanticDiscoveryEngine
+        engine = SemanticDiscoveryEngine(yaml_path=agent.semantic_layer.config_path)
+        res = engine.discover()
+        res["vector_library_stats"] = agent.few_shot_library.get_stats()
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/config/approve-candidate")
+def approve_semantic_candidate(req: CandidateApprovalPayload, current_user: dict = Depends(get_current_user)):
+    """Promotes a discovered candidate metric, few-shot, or synonym into semantic_layer.yaml and hot-reloads."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent is not initialized.")
+    try:
+        from .semantic_discovery import SemanticDiscoveryEngine
+        from .semantic_layer import SemanticLayer
+        from .metadata_rag import MetadataRAG
+        from .few_shot_library import FewShotLibrary
+
+        yaml_path = agent.semantic_layer.config_path
+        engine = SemanticDiscoveryEngine(yaml_path=yaml_path)
+        res = engine.promote_candidate(req.candidate_type, req.payload)
+
+        agent.semantic_layer = SemanticLayer(yaml_path)
+        agent.metadata_rag = MetadataRAG(agent.engine, yaml_path)
+        agent.ontology = agent.metadata_rag.ontology
+        agent.few_shot_library = FewShotLibrary(yaml_path)
+        if cache_manager:
+            cache_manager.clear()
+
+        res["vector_library_stats"] = agent.few_shot_library.get_stats()
+        return res
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
