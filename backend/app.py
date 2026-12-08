@@ -1728,6 +1728,13 @@ def approve_semantic_candidate(req: CandidateApprovalPayload, current_user: dict
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/api/auth/sso-config")
+def get_sso_config():
+    """Returns enterprise OIDC/SSO configuration status."""
+    from .auth import get_sso_status
+    return get_sso_status()
+
+
 @app.get("/api/config/scheduler-status")
 def get_scheduler_status(current_user: dict = Depends(get_current_user)):
     """Returns background scheduler status for AuditVerificationDaemon, KPIMonitorService, and VectorStore."""
@@ -1737,4 +1744,63 @@ def get_scheduler_status(current_user: dict = Depends(get_current_user)):
         "audit_daemon": audit_daemon.get_status() if audit_daemon else {},
         "kpi_scheduler": kpi_service.get_scheduler_status() if kpi_service else {},
         "vector_store": agent.few_shot_library.vector_store.get_backend_info() if agent else {},
+    }
+
+
+@app.get("/api/config/lineage-graph")
+def get_catalog_lineage_graph(current_user: dict = Depends(get_current_user)):
+    """Builds Unity Catalog-style Table -> Column (Sensitivity Tags) -> Metric -> KPI Monitor lineage graph."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent is not initialized.")
+
+    entities = agent.semantic_layer.entities or {}
+    metrics = agent.semantic_layer.metrics or {}
+    monitors = kpi_service.list_monitors() if kpi_service else []
+
+    nodes = []
+    edges = []
+
+    for ent_name, ent_val in entities.items():
+        tbl = ent_val.get("table_name", "")
+        ent_tags = ent_val.get("tags", [])
+        tagged_cols = []
+        for logical, phys in (ent_val.get("fields", {}) or {}).items():
+            if isinstance(phys, dict) and phys.get("classification"):
+                tagged_cols.append({"column": phys.get("column_name"), "classification": phys.get("classification")})
+        nodes.append({
+            "id": f"table:{tbl}",
+            "type": "table",
+            "label": f"{ent_name} ({tbl})",
+            "tags": ent_tags,
+            "sensitive_columns": tagged_cols,
+        })
+
+    for m_name, m_val in metrics.items():
+        formula = str(m_val.get("formula", "")).lower()
+        nodes.append({"id": f"metric:{m_name}", "type": "metric", "label": m_name})
+        for ent_val in entities.values():
+            tbl = ent_val.get("table_name", "").lower()
+            if tbl and tbl in formula:
+                edges.append({"from": f"table:{tbl}", "to": f"metric:{m_name}", "relation": "computes"})
+
+    for mon in monitors:
+        mon_id = f"kpi:{mon['id']}"
+        nodes.append({"id": mon_id, "type": "kpi_monitor", "label": mon["name"]})
+        sql_l = str(mon.get("sql_query", "")).lower()
+        for ent_val in entities.values():
+            tbl = ent_val.get("table_name", "").lower()
+            if tbl and tbl in sql_l:
+                edges.append({"from": f"table:{tbl}", "to": mon_id, "relation": "monitors"})
+
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "stats": {
+            "tables": sum(1 for n in nodes if n["type"] == "table"),
+            "metrics": sum(1 for n in nodes if n["type"] == "metric"),
+            "kpi_monitors": sum(1 for n in nodes if n["type"] == "kpi_monitor"),
+            "edges": len(edges),
+        },
     }

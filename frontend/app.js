@@ -318,10 +318,14 @@ window.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // Audit Daemon Scan button
+    // Audit Daemon Scan & Catalog Lineage buttons
     const auditDaemonBtn = document.getElementById("run-audit-daemon-scan-btn");
     if (auditDaemonBtn) {
         auditDaemonBtn.addEventListener("click", runAuditDaemonScanUI);
+    }
+    const lineageBtn = document.getElementById("load-catalog-lineage-btn");
+    if (lineageBtn) {
+        lineageBtn.addEventListener("click", loadCatalogLineageUI);
     }
 
     // KPI Monitors tab & actions
@@ -3757,4 +3761,34 @@ function exportExecutiveBrief(btnEl) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+}
+
+
+async function loadCatalogLineageUI() {
+    const panel = document.getElementById("catalog-lineage-panel");
+    if (!panel) return;
+    panel.style.display = "block";
+    panel.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Loading Unity Catalog lineage & sensitivity tags...`;
+    try {
+        const res = await fetch(`${API_BASE}/config/lineage-graph`, { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const stats = data.stats || {};
+        const tableNodes = (data.nodes || []).filter(n => n.type === "table");
+        panel.innerHTML = `
+            <div style="font-weight:600; color:#93c5fd; margin-bottom:6px;">
+                Catalog Lineage Graph: ${stats.tables || 0} Tables → ${stats.metrics || 0} Metrics → ${stats.kpi_monitors || 0} KPI Monitors (${stats.edges || 0} edges)
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                ${tableNodes.map(n => `
+                    <span style="padding:3px 8px; border-radius:6px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); font-size:0.72rem;">
+                        <strong>${n.label}</strong>
+                        ${(n.tags || []).length ? ` <span style="color:#fbbf24;">[${n.tags.join(", ")}]</span>` : ""}
+                    </span>
+                `).join("")}
+            </div>
+        `;
+    } catch (err) {
+        panel.innerHTML = `<span style="color:#f87171;">Failed to load lineage graph: ${err.message}</span>`;
+    }
 }

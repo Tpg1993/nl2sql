@@ -594,11 +594,21 @@ class EHRQueryAgent:
             # Security Guardrail Check
             self.audit_sql_query(sql_query)
 
+            # Unity Catalog-style Row-Level ABAC SQL AST Pushdown
+            from .sql_governance import SQLGovernanceRewriter
+            user_context = state.get("user_context") or {}
+            rewritten_sql, abac_applied = SQLGovernanceRewriter.rewrite_for_abac(
+                sql_query, user_context, self.semantic_layer, dialect="sqlite"
+            )
+            if abac_applied:
+                sql_query = rewritten_sql
+                target_msg.content = sql_query
+                print(f"[SQLGovernance] Applied ABAC pushdown: {abac_applied}")
+
             # Cost Planner Check
             is_safe, cost_reason, cost_metrics = self.cost_planner.analyze_query(sql_query)
             
             # Check for HighPerformanceQueryGroup cost check bypass
-            user_context = state.get("user_context") or {}
             user_role = user_context.get("role")
             
             high_perf_groups = self.semantic_layer.security_policies.get("high_performance_groups", {})

@@ -2076,5 +2076,39 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         self._test_has_failed = False
         self.logout()
 
+    def test_29_phase1_uc_governance_and_lineage(self):
+        self.log("[Test 29] Testing Unity Catalog Lineage Graph & Sensitivity Tags in Audit Logs tab...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        driver.find_element(By.ID, "settings-toggle-btn").click()
+        WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-audit-logs']"))
+        ).click()
+
+        WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "load-catalog-lineage-btn"))
+        ).click()
+
+        panel = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "catalog-lineage-panel"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "Catalog Lineage Graph:" in panel.text and "PHI" in panel.text
+        )
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "31_UC_Governance_Lineage_Graph.png"))
+        self.log("-> SUCCESS: Unity Catalog Lineage Graph and sensitivity tags rendered.")
+
+        driver.find_element(By.ID, "close-settings-btn").click()
+        self._test_has_failed = False
+        self.logout()
+
 if __name__ == "__main__":
     unittest.main()

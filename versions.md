@@ -4,7 +4,14 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v29_phase2_phase3_production_and_proactive_bi](#v29_phase2_phase3_production_and_proactive_bi) (Current Active Branch)
+## [v28_sql_abac_pushdown_and_oidc](#v28_sql_abac_pushdown_and_oidc) (Current Active Branch)
+*   **Release Focus**: Unity Catalog–Style SQL AST ABAC Pushdown, Enterprise OIDC/SSO Auth, and Catalog Lineage & Sensitivity Tags.
+*   **SQL AST ABAC Pushdown (`backend/sql_governance.py`, `backend/agent.py`)**: Added `SQLGovernanceRewriter.rewrite_for_abac()` using `sqlglot` to inject row-level `WHERE` predicates into SQL ASTs *before* execution so aggregates (`COUNT`, `SUM`, `AVG`) obey ABAC policies.
+*   **Enterprise OIDC / SSO (`backend/auth.py`, `backend/app.py`)**: Added `validate_oidc_token()` (JWKS `RS256` & `HS256` support, IdP group-to-RBAC mapping) and `GET /api/auth/sso-config` with transparent fallback to local JWT auth.
+*   **Catalog Sensitivity Tags & Lineage Graph (`backend/semantic_layer.yaml`, `backend/app.py`, `frontend/`)**: Added `PHI`/`PII`/`Financial` tags to entities, exposed `GET /api/config/lineage-graph`, and added **Catalog Lineage** UI inside the Audit Logs tab.
+*   **Verification**: 84 unit tests passed (including `tests/test_phase1_uc_governance.py`) and Selenium E2E `test_29_phase1_uc_governance_and_lineage` verified with screenshot `31_UC_Governance_Lineage_Graph.png`.
+
+## [v29_phase2_phase3_production_and_proactive_bi](#v29_phase2_phase3_production_and_proactive_bi)
 *   **Release Focus**: Phase 2 (Production Automation & Distributed Scale) and Phase 3 (Analyst Collaboration & Proactive BI).
 *   **FastAPI `lifespan` Governance Scheduler (`backend/app.py`, `backend/governance_daemon.py`)**: Automatically starts `AuditVerificationDaemon` and `KPIMonitorService` background loops on server boot (when `TESTING` is false) and exposes `GET /api/config/scheduler-status`.
 *   **Pluggable External Vector DB Adapter (`backend/vector_store.py`)**: Added `VECTOR_STORE_BACKEND` (`sqlite` default, optional `chroma` / `qdrant` with graceful SQLite fallback) and `get_backend_info()`.

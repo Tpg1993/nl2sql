@@ -320,6 +320,7 @@
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px; flex-wrap:wrap;">
                             <h3>HIPAA Compliance Audit Ledger</h3>
                             <div style="display:flex; gap:8px;">
+                                <button class="action-btn" id="load-catalog-lineage-btn" style="background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.35); color: #93c5fd;"><i class="fa-solid fa-diagram-next"></i> Catalog Lineage</button>
                                 <button class="action-btn" id="run-audit-daemon-scan-btn" style="background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.35); color: #4ade80;"><i class="fa-solid fa-shield-halved"></i> Daemon Scan</button>
                                 <button class="action-btn" id="verify-audit-chain-btn" style="background: rgba(123, 44, 191, 0.15); border-color: rgba(123, 44, 191, 0.3); color: #d8b4fe;"><i class="fa-solid fa-link"></i> Verify Ledger Chain</button>
                             </div>
@@ -327,6 +328,7 @@
                         <div id="audit-daemon-status-banner" style="margin-bottom: 10px; font-size: 0.78rem; color: var(--text-secondary); background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 8px 10px; border-radius: 6px;">
                             Audit Verification Daemon ready. Click "Daemon Scan" to run a tamper check.
                         </div>
+                        <div id="catalog-lineage-panel" style="display:none; margin-bottom: 10px; padding: 10px; border-radius: 8px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); font-size: 0.78rem;"></div>
                         <div style="margin-bottom: 12px; font-size: 0.8rem; line-height: 1.4; color: var(--text-secondary); background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); padding: 10px; border-radius: 6px;">
                             <span style="font-weight:600; color: #a78bfa;"><i class="fa-solid fa-lock"></i> Cryptographic Non-Repudiation:</span> Each audit record is cryptographically linked to the previous log entry using a SHA-256 hash chain. Click the verify button above to validate the integrity of the ledger database.
                         </div>

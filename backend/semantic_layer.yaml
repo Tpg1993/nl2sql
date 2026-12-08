@@ -3,6 +3,7 @@ entities:
   Patient:
     table_name: patients
     primary_key: patient_id
+    tags: ["PHI", "PII"]
     description: Represents registered patients and their demographic details.
     fields:
       id: patient_id
@@ -49,6 +50,7 @@ entities:
   Encounter:
     table_name: encounters
     primary_key: encounter_id
+    tags: ["PHI", "Financial"]
     description: Represents patient visits or admissions.
     fields:
       id: encounter_id
