@@ -453,12 +453,18 @@
 
                     <!-- Scheduled KPI Monitors Tab -->
                     <div class="settings-tab-content" id="tab-kpi-monitors">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px; flex-wrap:wrap;">
                             <h3>Scheduled KPI Threshold Monitors</h3>
-                            <button class="action-btn" id="run-kpi-monitors-btn" style="background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.4); color: #4ade80;">
-                                <i class="fa-solid fa-play"></i> Evaluate All Monitors
-                            </button>
+                            <div style="display:flex; gap:8px;">
+                                <button class="action-btn" id="check-lakehouse-drift-btn" style="background: rgba(59, 130, 246, 0.2); border-color: rgba(59, 130, 246, 0.4); color: #93c5fd;">
+                                    <i class="fa-solid fa-heart-pulse"></i> Schema Drift &amp; Quality
+                                </button>
+                                <button class="action-btn" id="run-kpi-monitors-btn" style="background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.4); color: #4ade80;">
+                                    <i class="fa-solid fa-play"></i> Evaluate All Monitors
+                                </button>
+                            </div>
                         </div>
+                        <div id="lakehouse-drift-panel" style="display:none; margin-bottom:12px; padding:10px; border-radius:8px; background:rgba(59,130,246,0.08); border:1px solid rgba(59,130,246,0.25); font-size:0.78rem;"></div>
                         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:12px; background: rgba(255,255,255,0.03); padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,0.08);">
                             <input type="text" id="kpi-name-input" class="form-input" placeholder="Monitor Name (e.g. High Patient Count)" />
                             <input type="text" id="kpi-sql-input" class="form-input" placeholder="SQL (e.g. SELECT COUNT(*) FROM patients)" />

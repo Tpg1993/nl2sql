@@ -4,7 +4,12 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v31_mosaic_gateway_and_hybrid_rag](#v31_mosaic_gateway_and_hybrid_rag) (Current Active Branch)
+## [v32_lakehouse_monitoring_and_drift](#v32_lakehouse_monitoring_and_drift) (Current Active Branch)
+*   **Release Focus**: Phase 5 — Lakehouse Monitoring, Automated Schema Drift Detection, and Data Quality Profiling.
+*   **Lakehouse Monitor (`backend/lakehouse_monitor.py`, `backend/app.py`, `frontend/`)**: Added `LakehouseMonitor.detect_schema_drift()` (diffing live DB schemas against `semantic_layer.yaml`) and `check_data_quality()` (row counts & PK NULL-rate profiling), exposed at `GET /api/config/schema-drift` and `GET /api/config/data-quality`, plus the **Schema Drift & Quality** UI panel in the KPI Monitors tab.
+*   **Verification**: 94 unit tests passed (including `tests/test_phase5_lakehouse_monitoring.py`) and Selenium E2E `test_31_phase5_lakehouse_drift_and_quality` verified with screenshot `33_Lakehouse_Drift_and_Quality.png`.
+
+## [v31_mosaic_gateway_and_hybrid_rag](#v31_mosaic_gateway_and_hybrid_rag)
 *   **Release Focus**: Phase 4 — Mosaic AI Gateway, Hybrid Vector Search (RRF), and Live Eval Trends.
 *   **Hybrid Vector Search (`backend/vector_store.py`, `backend/metadata_rag.py`)**: Added `PersistentVectorStore.reciprocal_rank_fusion()` and `MetadataRAG.retrieve_tables_hybrid()` combining lexical TF-IDF/BM25 and dense vector rankings.
 *   **Multi-Provider AI Gateway (`backend/llm_gateway.py`, `backend/app.py`)**: Added `ModelGateway` with provider chain failover (`sarvam` → `openai` → `gemini` → `anthropic` → `ollama` → `mock`), per-tenant token/cost telemetry, and `GET /api/config/ai-gateway`.

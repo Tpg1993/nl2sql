@@ -341,6 +341,10 @@ window.addEventListener("DOMContentLoaded", () => {
     if (runKpiBtn) {
         runKpiBtn.addEventListener("click", runKPIMonitorsUI);
     }
+    const driftBtn = document.getElementById("check-lakehouse-drift-btn");
+    if (driftBtn) {
+        driftBtn.addEventListener("click", checkLakehouseDriftUI);
+    }
 
     // Genie Spaces & Lakeview Dashboards
     const spaceSelect = document.getElementById("genie-space-select");
@@ -3945,5 +3949,32 @@ async function pinToDashboardUI(btnEl) {
         btnEl.disabled = true;
     } catch (err) {
         alert("Failed to pin to dashboard: " + err.message);
+    }
+}
+
+
+async function checkLakehouseDriftUI() {
+    const panel = document.getElementById("lakehouse-drift-panel");
+    if (!panel) return;
+    panel.style.display = "block";
+    panel.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Running Lakehouse Schema Drift & Data Quality checks...`;
+    try {
+        const [driftRes, qualRes] = await Promise.all([
+            fetch(`${API_BASE}/config/schema-drift`, { headers: getAuthHeaders() }),
+            fetch(`${API_BASE}/config/data-quality`, { headers: getAuthHeaders() })
+        ]);
+        if (!driftRes.ok || !qualRes.ok) throw new Error("Failed to fetch monitoring results");
+        const drift = await driftRes.json();
+        const qual = await qualRes.json();
+        panel.innerHTML = `
+            <div style="font-weight:600; color:${drift.drift_detected ? '#f87171' : '#4ade80'}; margin-bottom:4px;">
+                Schema Drift: ${drift.drift_detected ? 'DRIFT DETECTED' : 'NO DRIFT'} (Checked ${drift.checked_entities} entities, ${drift.unmapped_tables.length} unmapped DB tables)
+            </div>
+            <div style="color:var(--text-secondary);">
+                Data Quality: Profiled <strong>${qual.tables_profiled}</strong> tables | Alerts: <strong style="color:${qual.alert_count > 0 ? '#fbbf24' : '#4ade80'};">${qual.alert_count}</strong>
+            </div>
+        `;
+    } catch (err) {
+        panel.innerHTML = `<span style="color:#f87171;">Monitoring check failed: ${err.message}</span>`;
     }
 }

@@ -1995,3 +1995,25 @@ def get_ai_gateway_telemetry(current_user: dict = Depends(get_current_user)):
     if not model_gateway:
         raise HTTPException(status_code=500, detail="Model gateway not initialized.")
     return model_gateway.get_telemetry()
+
+
+@app.get("/api/config/schema-drift")
+def check_schema_drift(current_user: dict = Depends(get_current_user)):
+    """Detects schema drift between live DB tables/columns and semantic_layer.yaml."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent not initialized.")
+    from .lakehouse_monitor import LakehouseMonitor
+    return LakehouseMonitor(agent.engine, agent.semantic_layer).detect_schema_drift()
+
+
+@app.get("/api/config/data-quality")
+def check_data_quality(current_user: dict = Depends(get_current_user)):
+    """Profiles row counts and NULL-rate quality alerts across semantic layer tables."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not agent:
+        raise HTTPException(status_code=500, detail="Database agent not initialized.")
+    from .lakehouse_monitor import LakehouseMonitor
+    return LakehouseMonitor(agent.engine, agent.semantic_layer).check_data_quality()

@@ -145,3 +145,5 @@ Implemented in [backend/app.py](backend/app.py), the backend exposes APIs catego
 | `POST /api/jobs/deep-analysis` | Authenticated Users | Submits an async Deep Analysis job to `DistributedTaskQueue` and returns `job_id`. | **Yes** |
 | `GET /api/jobs/{job_id}` | Authenticated Users | Polls status and result of an async Deep Analysis worker job. | No |
 | `GET /api/config/ai-gateway` | Administrators | Returns Mosaic AI-style multi-provider gateway status, failover events, and per-tenant token/cost telemetry. | No |
+| `GET /api/config/schema-drift` | Administrators | Diffs live DB tables/columns against `semantic_layer.yaml` to detect breaking schema drift. | No |
+| `GET /api/config/data-quality` | Administrators | Profiles row counts and NULL-rate alerts across semantic layer tables. | No |

@@ -2170,5 +2170,39 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         self._test_has_failed = False
         self.logout()
 
+    def test_31_phase5_lakehouse_drift_and_quality(self):
+        self.log("[Test 31] Testing Lakehouse Schema Drift & Data Quality monitoring UI...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        driver.find_element(By.ID, "settings-toggle-btn").click()
+        WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-kpi-monitors']"))
+        ).click()
+
+        WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "check-lakehouse-drift-btn"))
+        ).click()
+
+        panel = WebDriverWait(driver, 15).until(
+            EC.visibility_of_element_located((By.ID, "lakehouse-drift-panel"))
+        )
+        WebDriverWait(driver, 15).until(
+            lambda d: "Schema Drift: NO DRIFT" in panel.text and "Data Quality:" in panel.text
+        )
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "33_Lakehouse_Drift_and_Quality.png"))
+        self.log("-> SUCCESS: Lakehouse Schema Drift & Data Quality UI verified.")
+
+        driver.find_element(By.ID, "close-settings-btn").click()
+        self._test_has_failed = False
+        self.logout()
+
 if __name__ == "__main__":
     unittest.main()
