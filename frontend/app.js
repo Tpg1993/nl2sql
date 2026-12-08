@@ -304,12 +304,38 @@ window.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    // Deep Analysis toggle button
+    // Deep Analysis & SSE Stream toggle buttons
     const deepResearchToggle = document.getElementById("deep-research-toggle");
     if (deepResearchToggle) {
         deepResearchToggle.addEventListener("click", () => {
             deepResearchToggle.classList.toggle("active");
         });
+    }
+    const sseStreamToggle = document.getElementById("sse-stream-toggle");
+    if (sseStreamToggle) {
+        sseStreamToggle.addEventListener("click", () => {
+            sseStreamToggle.classList.toggle("active");
+        });
+    }
+
+    // Audit Daemon Scan button
+    const auditDaemonBtn = document.getElementById("run-audit-daemon-scan-btn");
+    if (auditDaemonBtn) {
+        auditDaemonBtn.addEventListener("click", runAuditDaemonScanUI);
+    }
+
+    // KPI Monitors tab & actions
+    const kpiTabBtn = document.querySelector(".settings-tab-btn[data-tab='tab-kpi-monitors']");
+    if (kpiTabBtn) {
+        kpiTabBtn.addEventListener("click", loadKPIMonitorsUI);
+    }
+    const createKpiBtn = document.getElementById("create-kpi-monitor-btn");
+    if (createKpiBtn) {
+        createKpiBtn.addEventListener("click", createKPIMonitorUI);
+    }
+    const runKpiBtn = document.getElementById("run-kpi-monitors-btn");
+    if (runKpiBtn) {
+        runKpiBtn.addEventListener("click", runKPIMonitorsUI);
     }
 
     // Genie Benchmarks run button
@@ -587,38 +613,91 @@ async function submitQuestion(question, options = {}) {
     scrollToBottom();
 
     const deepBtn = document.getElementById("deep-research-toggle");
+    const sseBtn = document.getElementById("sse-stream-toggle");
     const isDeepResearch = options.deep_research !== undefined ? options.deep_research : (deepBtn ? deepBtn.classList.contains("active") : false);
+    const useStreaming = sseBtn ? sseBtn.classList.contains("active") : false;
     const skipClarification = Boolean(options.skip_clarification);
     
     try {
         const headers = getAuthHeaders();
         headers["Content-Type"] = "application/json";
-        
-        const response = await fetch(`${API_BASE}/query`, {
-            method: "POST",
-            headers: headers,
-            body: JSON.stringify({
-                question,
-                thread_id: getOrCreateThreadId(),
-                skip_clarification: skipClarification,
-                deep_research: isDeepResearch
-            })
-        });
-        
-        removeTypingIndicator(loaderId);
-        
-        if (response.status === 401) {
-            localStorage.removeItem("access_token");
-            document.getElementById("login-overlay").style.display = "flex";
-            appendAssistantError("Your session has expired. Please authenticate using the login panel.");
-            return;
+
+        let data = null;
+        if (useStreaming) {
+            const response = await fetch(`${API_BASE}/query/stream`, {
+                method: "POST",
+                headers: headers,
+                body: JSON.stringify({
+                    question,
+                    thread_id: getOrCreateThreadId(),
+                    skip_clarification: skipClarification,
+                    deep_research: isDeepResearch
+                })
+            });
+
+            if (response.status === 401) {
+                removeTypingIndicator(loaderId);
+                localStorage.removeItem("access_token");
+                document.getElementById("login-overlay").style.display = "flex";
+                appendAssistantError("Your session has expired. Please authenticate using the login panel.");
+                return;
+            }
+            if (!response.ok) throw new Error(`Server returned HTTP ${response.status}`);
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            const loaderEl = document.getElementById(loaderId);
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const chunks = buffer.split("\n\n");
+                buffer = chunks.pop() || "";
+                for (const chunk of chunks) {
+                    const dataLine = chunk.split("\n").find(l => l.startsWith("data: "));
+                    if (!dataLine) continue;
+                    const parsed = JSON.parse(dataLine.slice(6));
+                    if (parsed.stage && parsed.stage !== "complete" && loaderEl) {
+                        const bubble = loaderEl.querySelector(".typing-bubble");
+                        if (bubble) {
+                            bubble.innerHTML = `<span style="font-size:0.78rem; color:#c4b5fd;"><i class="fa-solid fa-bolt fa-fade" style="margin-right:6px;"></i>${parsed.message || parsed.stage}</span>`;
+                        }
+                    } else if (parsed.stage === "complete") {
+                        data = parsed;
+                    }
+                }
+            }
+            removeTypingIndicator(loaderId);
+            if (!data) throw new Error("Stream ended without completion event.");
+        } else {
+            const response = await fetch(`${API_BASE}/query`, {
+                method: "POST",
+                headers: headers,
+                body: JSON.stringify({
+                    question,
+                    thread_id: getOrCreateThreadId(),
+                    skip_clarification: skipClarification,
+                    deep_research: isDeepResearch
+                })
+            });
+            
+            removeTypingIndicator(loaderId);
+            
+            if (response.status === 401) {
+                localStorage.removeItem("access_token");
+                document.getElementById("login-overlay").style.display = "flex";
+                appendAssistantError("Your session has expired. Please authenticate using the login panel.");
+                return;
+            }
+            
+            if (!response.ok) {
+                throw new Error(`Server returned HTTP ${response.status}`);
+            }
+            
+            data = await response.json();
         }
-        
-        if (!response.ok) {
-            throw new Error(`Server returned HTTP ${response.status}`);
-        }
-        
-        const data = await response.json();
         if (data.success) {
             if (data.needs_clarification) {
                 appendClarificationResponse(data.clarification_question, data.clarification_options || []);
@@ -884,7 +963,11 @@ function appendAssistantResponse(sqlQuery, queryResult, tokens, cached = false, 
                 
                 <!-- Query Result Table -->
                 <div class="result-table-wrapper">
-                    ${(Array.isArray(queryResult) && queryResult.length > 0) ? `<button class="export-csv-btn" onclick="triggerCSVDownload(this)"><i class="fa-solid fa-download"></i> Export CSV</button>` : ""}
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                        ${(Array.isArray(queryResult) && queryResult.length > 0) ? `<button class="export-csv-btn" onclick="triggerCSVDownload(this)"><i class="fa-solid fa-download"></i> Export CSV</button>` : ""}
+                        ${sqlQuery ? `<button class="export-csv-btn pin-kpi-btn" data-question="${encodeURIComponent(questionText || 'Pinned KPI')}" data-sql="${encodeURIComponent(sqlQuery)}" onclick="pinQueryAsKPI(this)"><i class="fa-solid fa-thumbtack"></i> Pin KPI</button>` : ""}
+                        <button class="export-csv-btn export-brief-btn" data-question="${encodeURIComponent(questionText || 'Analysis')}" data-sql="${encodeURIComponent(sqlQuery || '')}" data-summary="${encodeURIComponent(summary || '')}" data-assumptions="${encodeURIComponent(JSON.stringify(safeAssumptions))}" data-steps="${encodeURIComponent(JSON.stringify(safeResearchSteps))}" onclick="exportExecutiveBrief(this)"><i class="fa-solid fa-file-lines"></i> Export Brief (.md)</button>
+                    </div>
                     ${tableHtml}
                 </div>
                 
@@ -3337,6 +3420,7 @@ async function loadOntologyEditorUI() {
             axioms: data.axioms || {}
         };
         editor.value = JSON.stringify(editable, null, 2);
+        renderOntologyVisualGraph(data.concepts || []);
         if (statusEl) statusEl.innerHTML = "";
     } catch (err) {
         if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">Failed to load ontology: ${err.message}</span>`;
@@ -3458,4 +3542,219 @@ async function approveCandidateUI(candidateType, encodedPayload, btnEl) {
     } catch (err) {
         alert("Failed to promote candidate: " + err.message);
     }
+}
+
+
+function renderOntologyVisualGraph(concepts) {
+    const container = document.getElementById("ontology-visual-graph");
+    if (!container) return;
+    if (!concepts || concepts.length === 0) {
+        container.innerHTML = `<div style="color:var(--text-muted); font-size:0.78rem; padding:12px;">No ontology concepts defined.</div>`;
+        return;
+    }
+
+    const roots = [...new Set(concepts.map(c => c.is_a || c.name))];
+    const width = Math.max(660, concepts.length * 140);
+    const height = 165;
+    let svg = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" style="font-family: Inter, sans-serif;">`;
+    svg += `<defs><marker id="onto-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#8b5cf6" /></marker></defs>`;
+
+    const rootPositions = {};
+    const rootSpacing = width / Math.max(1, roots.length);
+    roots.forEach((r, idx) => {
+        const cx = rootSpacing * idx + rootSpacing / 2;
+        const cy = 28;
+        rootPositions[r] = { x: cx, y: cy };
+        svg += `<rect x="${cx - 58}" y="${cy - 16}" width="116" height="32" rx="8" fill="rgba(59,130,246,0.22)" stroke="#60a5fa" stroke-width="1.5" />`;
+        svg += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="600">${r}</text>`;
+    });
+
+    const childSpacing = width / Math.max(1, concepts.length);
+    concepts.forEach((c, idx) => {
+        const cx = childSpacing * idx + childSpacing / 2;
+        const cy = 122;
+        const parentPos = rootPositions[c.is_a || c.name];
+        if (parentPos) {
+            svg += `<line x1="${cx}" y1="${cy - 18}" x2="${parentPos.x}" y2="${parentPos.y + 18}" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="4 2" marker-end="url(#onto-arrow)" />`;
+            svg += `<text x="${(cx + parentPos.x) / 2}" y="${(cy + parentPos.y) / 2}" text-anchor="middle" fill="#a78bfa" font-size="9">is_a</text>`;
+        }
+        svg += `<rect x="${cx - 64}" y="${cy - 18}" width="128" height="36" rx="8" fill="rgba(139,92,246,0.2)" stroke="#a78bfa" stroke-width="1.5" />`;
+        svg += `<text x="${cx}" y="${cy - 1}" text-anchor="middle" fill="#f8fafc" font-size="10.5" font-weight="600">${c.name}</text>`;
+        svg += `<text x="${cx}" y="${cy + 12}" text-anchor="middle" fill="#94a3b8" font-size="9">table: ${c.table || 'N/A'}</text>`;
+    });
+
+    svg += `</svg>`;
+    container.innerHTML = svg;
+}
+
+async function runAuditDaemonScanUI() {
+    const banner = document.getElementById("audit-daemon-status-banner");
+    if (!banner) return;
+    banner.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Running Audit Verification Daemon scan...`;
+    try {
+        const res = await fetch(`${API_BASE}/config/audit-daemon/scan`, {
+            method: "POST",
+            headers: getAuthHeaders()
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const ok = data.verified && !data.tamper_detected;
+        banner.innerHTML = `
+            <span style="font-weight:600; color:${ok ? '#4ade80' : '#f87171'};">
+                <i class="fa-solid ${ok ? 'fa-shield-check' : 'fa-triangle-exclamation'}"></i>
+                Daemon Scan: ${ok ? 'VERIFIED' : 'TAMPER DETECTED'}
+            </span>
+            <span style="margin-left:10px; color:var(--text-muted);">Records: ${data.total_records || 0} | Checked at ${data.timestamp || ''}</span>
+        `;
+    } catch (err) {
+        banner.innerHTML = `<span style="color:#f87171;">Daemon scan failed: ${err.message}</span>`;
+    }
+}
+
+async function loadKPIMonitorsUI() {
+    const listEl = document.getElementById("kpi-monitors-list");
+    if (!listEl) return;
+    listEl.innerHTML = `<div style="color:var(--text-muted); font-size:0.8rem;">Loading KPI monitors...</div>`;
+    try {
+        const res = await fetch(`${API_BASE}/config/kpi-monitors`, { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const monitors = data.monitors || [];
+        if (monitors.length === 0) {
+            listEl.innerHTML = `<div style="color:var(--text-muted); font-size:0.8rem;">No KPI monitors configured yet.</div>`;
+            return;
+        }
+        listEl.innerHTML = monitors.map(m => `
+            <div class="ontology-card" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                <div>
+                    <div style="font-weight:600; color:${m.alert_triggered ? '#fbbf24' : '#93c5fd'};">
+                        ${m.name} (${m.threshold_op} ${m.threshold_value})
+                        ${m.last_value !== null && m.last_value !== undefined ? `— Last: <strong>${m.last_value}</strong>` : ''}
+                        ${m.alert_triggered ? `<span style="margin-left:6px; color:#f87171;">[ALERT]</span>` : ''}
+                    </div>
+                    <code style="font-size:0.72rem; color:var(--text-secondary);">${m.sql_query}</code>
+                </div>
+                <button class="action-btn" onclick="deleteKPIMonitorUI(${m.id})" style="color:#f87171; border-color:rgba(239,68,68,0.3);">Delete</button>
+            </div>
+        `).join("");
+    } catch (err) {
+        listEl.innerHTML = `<div style="color:#f87171; font-size:0.8rem;">Failed to load KPI monitors: ${err.message}</div>`;
+    }
+}
+
+async function createKPIMonitorUI() {
+    const name = (document.getElementById("kpi-name-input")?.value || "").trim();
+    const sqlQuery = (document.getElementById("kpi-sql-input")?.value || "").trim();
+    const thresholdOp = document.getElementById("kpi-op-select")?.value || ">";
+    const thresholdVal = parseFloat(document.getElementById("kpi-threshold-input")?.value || "0");
+    if (!name || !sqlQuery) return;
+    try {
+        const headers = getAuthHeaders();
+        headers["Content-Type"] = "application/json";
+        const res = await fetch(`${API_BASE}/config/kpi-monitors`, {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify({
+                name,
+                question: name,
+                sql_query: sqlQuery,
+                threshold_op: thresholdOp,
+                threshold_value: thresholdVal
+            })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        document.getElementById("kpi-name-input").value = "";
+        document.getElementById("kpi-sql-input").value = "";
+        loadKPIMonitorsUI();
+    } catch (err) {
+        alert("Failed to create KPI monitor: " + err.message);
+    }
+}
+
+async function runKPIMonitorsUI() {
+    try {
+        const res = await fetch(`${API_BASE}/config/kpi-monitors/run`, {
+            method: "POST",
+            headers: getAuthHeaders()
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        loadKPIMonitorsUI();
+    } catch (err) {
+        alert("Failed to evaluate KPI monitors: " + err.message);
+    }
+}
+
+async function deleteKPIMonitorUI(monitorId) {
+    try {
+        const res = await fetch(`${API_BASE}/config/kpi-monitors/${monitorId}`, {
+            method: "DELETE",
+            headers: getAuthHeaders()
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        loadKPIMonitorsUI();
+    } catch (err) {
+        alert("Failed to delete KPI monitor: " + err.message);
+    }
+}
+
+
+async function pinQueryAsKPI(btnEl) {
+    if (!btnEl) return;
+    const question = decodeURIComponent(btnEl.getAttribute("data-question") || "Pinned KPI");
+    const sqlQuery = decodeURIComponent(btnEl.getAttribute("data-sql") || "");
+    if (!sqlQuery) return;
+    try {
+        const headers = getAuthHeaders();
+        headers["Content-Type"] = "application/json";
+        const res = await fetch(`${API_BASE}/config/kpi-monitors`, {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify({
+                name: question.substring(0, 60),
+                question: question,
+                sql_query: sqlQuery,
+                threshold_op: ">",
+                threshold_value: 0
+            })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        btnEl.innerHTML = `<i class="fa-solid fa-check" style="color:#4ade80;"></i> Pinned!`;
+        btnEl.disabled = true;
+    } catch (err) {
+        alert("Failed to pin KPI monitor: " + err.message);
+    }
+}
+
+function exportExecutiveBrief(btnEl) {
+    if (!btnEl) return;
+    const question = decodeURIComponent(btnEl.getAttribute("data-question") || "Analysis");
+    const sqlQuery = decodeURIComponent(btnEl.getAttribute("data-sql") || "");
+    const summary = decodeURIComponent(btnEl.getAttribute("data-summary") || "");
+    const assumptions = JSON.parse(decodeURIComponent(btnEl.getAttribute("data-assumptions") || "[]"));
+    const steps = JSON.parse(decodeURIComponent(btnEl.getAttribute("data-steps") || "[]"));
+
+    let md = `# Executive Data Brief\n\n**Question:** ${question}\n\n`;
+    md += `## Summary\n\n${summary}\n\n`;
+    if (assumptions.length > 0) {
+        md += `## Assumptions & Ontology Grounding\n\n${assumptions.map(a => `- ${a}`).join("\n")}\n\n`;
+    }
+    if (steps.length > 0) {
+        md += `## Deep Analysis Steps\n\n`;
+        steps.forEach(s => {
+            md += `### Step ${s.step}: ${s.title}\n${s.summary || ""}\n\`\`\`sql\n${s.sql || ""}\n\`\`\`\n\n`;
+        });
+    }
+    if (sqlQuery) {
+        md += `## Primary SQL\n\n\`\`\`sql\n${sqlQuery}\n\`\`\`\n`;
+    }
+
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "executive_brief.md";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
 }

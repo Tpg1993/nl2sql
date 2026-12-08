@@ -258,4 +258,5 @@ class FewShotLibrary:
             "total_examples": len(self.examples),
             "vector_store_count": self.vector_store.count(ns),
             "backend_mode": "openai_persistent" if (self.embeddings and self.example_embeddings) else "tfidf_persistent",
+            "vector_store_backend": self.vector_store.get_backend_info().get("active_backend", "sqlite"),
         }

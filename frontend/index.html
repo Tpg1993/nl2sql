@@ -206,6 +206,10 @@
                         <i class="fa-solid fa-microscope"></i>
                         <span>Deep Analysis</span>
                     </button>
+                    <button type="button" id="sse-stream-toggle" class="deep-research-btn" title="Toggle Real-Time SSE Stage Streaming">
+                        <i class="fa-solid fa-bolt"></i>
+                        <span>Stream</span>
+                    </button>
                     <input 
                         type="text" 
                         id="user-input" 
@@ -248,6 +252,7 @@
                     <button class="settings-tab-btn" data-tab="tab-ontology">Ontology</button>
                     <button class="settings-tab-btn" data-tab="tab-benchmarks">Benchmarks</button>
                     <button class="settings-tab-btn" data-tab="tab-intelligence">Intelligence</button>
+                    <button class="settings-tab-btn" data-tab="tab-kpi-monitors">KPI Monitors</button>
                 </div>
                 
                 <div class="settings-content-container">
@@ -312,9 +317,15 @@
                     
                     <!-- Audit Logs Tab -->
                     <div class="settings-tab-content" id="tab-audit-logs">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px; flex-wrap:wrap;">
                             <h3>HIPAA Compliance Audit Ledger</h3>
-                            <button class="action-btn" id="verify-audit-chain-btn" style="background: rgba(123, 44, 191, 0.15); border-color: rgba(123, 44, 191, 0.3); color: #d8b4fe;"><i class="fa-solid fa-link"></i> Verify Ledger Chain</button>
+                            <div style="display:flex; gap:8px;">
+                                <button class="action-btn" id="run-audit-daemon-scan-btn" style="background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.35); color: #4ade80;"><i class="fa-solid fa-shield-halved"></i> Daemon Scan</button>
+                                <button class="action-btn" id="verify-audit-chain-btn" style="background: rgba(123, 44, 191, 0.15); border-color: rgba(123, 44, 191, 0.3); color: #d8b4fe;"><i class="fa-solid fa-link"></i> Verify Ledger Chain</button>
+                            </div>
+                        </div>
+                        <div id="audit-daemon-status-banner" style="margin-bottom: 10px; font-size: 0.78rem; color: var(--text-secondary); background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 8px 10px; border-radius: 6px;">
+                            Audit Verification Daemon ready. Click "Daemon Scan" to run a tamper check.
                         </div>
                         <div style="margin-bottom: 12px; font-size: 0.8rem; line-height: 1.4; color: var(--text-secondary); background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); padding: 10px; border-radius: 6px;">
                             <span style="font-weight:600; color: #a78bfa;"><i class="fa-solid fa-lock"></i> Cryptographic Non-Repudiation:</span> Each audit record is cryptographically linked to the previous log entry using a SHA-256 hash chain. Click the verify button above to validate the integrity of the ledger database.
@@ -391,9 +402,10 @@
                             </button>
                         </div>
                         <p style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 10px;">
-                            Edit Ontology Concepts (<code>is_a</code>), Synonyms, Value Mappings, and Clinical Axioms as JSON and hot-reload immediately.
+                            Visual <code>is_a</code> Concept Hierarchy &amp; Entity Graph (auto-generated from OntologyLayer), plus live JSON editor.
                         </p>
-                        <textarea id="ontology-json-editor" rows="16" style="width:100%; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #e2e8f0; font-family: monospace; font-size: 0.78rem; padding: 10px; outline: none; resize: vertical;"></textarea>
+                        <div id="ontology-visual-graph" style="width:100%; min-height: 170px; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 8px; margin-bottom: 12px; padding: 8px; overflow-x: auto;"></div>
+                        <textarea id="ontology-json-editor" rows="12" style="width:100%; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #e2e8f0; font-family: monospace; font-size: 0.78rem; padding: 10px; outline: none; resize: vertical;"></textarea>
                         <div id="ontology-editor-status" style="margin-top: 8px; font-size: 0.78rem;"></div>
                     </div>
 
@@ -429,6 +441,31 @@
                             Click "Scan Query Logs" to inspect Persistent Vector Few-Shot Library stats and discover candidate metrics, few-shots, and synonyms.
                         </div>
                         <div id="intelligence-candidates-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+                    </div>
+
+                    <!-- Scheduled KPI Monitors Tab -->
+                    <div class="settings-tab-content" id="tab-kpi-monitors">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                            <h3>Scheduled KPI Threshold Monitors</h3>
+                            <button class="action-btn" id="run-kpi-monitors-btn" style="background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.4); color: #4ade80;">
+                                <i class="fa-solid fa-play"></i> Evaluate All Monitors
+                            </button>
+                        </div>
+                        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:12px; background: rgba(255,255,255,0.03); padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,0.08);">
+                            <input type="text" id="kpi-name-input" class="form-input" placeholder="Monitor Name (e.g. High Patient Count)" />
+                            <input type="text" id="kpi-sql-input" class="form-input" placeholder="SQL (e.g. SELECT COUNT(*) FROM patients)" />
+                            <select id="kpi-op-select" class="form-select">
+                                <option value=">">&gt; (Greater than)</option>
+                                <option value=">=">&gt;= (Greater or equal)</option>
+                                <option value="<">&lt; (Less than)</option>
+                                <option value="==">== (Equal to)</option>
+                            </select>
+                            <div style="display:flex; gap:8px;">
+                                <input type="number" id="kpi-threshold-input" class="form-input" value="0" placeholder="Threshold" style="flex:1;" />
+                                <button class="action-btn" id="create-kpi-monitor-btn" style="white-space:nowrap;">+ Add Monitor</button>
+                            </div>
+                        </div>
+                        <div id="kpi-monitors-list" style="display:flex; flex-direction:column; gap:8px;"></div>
                     </div>
                 </div>
             </div>

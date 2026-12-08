@@ -1947,5 +1947,134 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         self._test_has_failed = False
         self.logout()
 
+    def test_27_phase1_ui_streaming_kpi_and_ontology_graph(self):
+        self.log("[Test 27] Testing SSE Stream toggle, Visual Ontology Graph SVG, Audit Daemon Scan, and KPI Monitors UI...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        # 1. Enable SSE Stream toggle and submit a query
+        sse_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "sse-stream-toggle"))
+        )
+        sse_btn.click()
+        self.assertIn("active", sse_btn.get_attribute("class"))
+
+        input_box = driver.find_element(By.ID, "user-input")
+        input_box.clear()
+        input_box.send_keys("top departments")
+        driver.find_element(By.ID, "send-button").click()
+
+        clarify_card = WebDriverWait(driver, 15).until(
+            EC.visibility_of_element_located((By.CLASS_NAME, "clarification-card"))
+        )
+        self.assertIn("Clarification Needed", clarify_card.text)
+        self.log("-> SUCCESS: SSE Stream endpoint delivered clarification response to UI.")
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+
+        # 2. Open Settings Configurator -> Ontology tab -> verify Visual SVG Graph
+        driver.find_element(By.ID, "settings-toggle-btn").click()
+        WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-ontology']"))
+        ).click()
+
+        svg_el = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.CSS_SELECTOR, "#ontology-visual-graph svg"))
+        )
+        self.assertIn("EmergencyEncounter", svg_el.text)
+        driver.save_screenshot(os.path.join(screenshots_dir, "28_Visual_Ontology_Graph.png"))
+        self.log("-> SUCCESS: Visual Ontology Graph SVG rendered.")
+
+        # 3. Audit Logs tab -> Daemon Scan
+        driver.find_element(By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-audit-logs']").click()
+        WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "run-audit-daemon-scan-btn"))
+        ).click()
+        banner = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "audit-daemon-status-banner"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "VERIFIED" in banner.text
+        )
+        self.log("-> SUCCESS: Audit Verification Daemon scan verified.")
+
+        # 4. KPI Monitors tab -> Create, Evaluate, Screenshot, Delete
+        driver.find_element(By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-kpi-monitors']").click()
+        WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "kpi-name-input"))
+        ).send_keys("Selenium Patient Count Monitor")
+        driver.find_element(By.ID, "kpi-sql-input").send_keys("SELECT COUNT(*) FROM patients")
+        driver.find_element(By.ID, "create-kpi-monitor-btn").click()
+
+        kpi_list = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "kpi-monitors-list"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "Selenium Patient Count Monitor" in kpi_list.text
+        )
+
+        driver.find_element(By.ID, "run-kpi-monitors-btn").click()
+        WebDriverWait(driver, 10).until(
+            lambda d: "[ALERT]" in kpi_list.text
+        )
+        driver.save_screenshot(os.path.join(screenshots_dir, "29_KPI_Monitors_UI.png"))
+        self.log("-> SUCCESS: KPI Monitor created, evaluated, and alerted.")
+
+        # Cleanup created monitor
+        del_btn = kpi_list.find_element(By.XPATH, ".//button[contains(text(), 'Delete')]")
+        del_btn.click()
+
+        driver.find_element(By.ID, "close-settings-btn").click()
+        self._test_has_failed = False
+        self.logout()
+
+    def test_28_phase2_phase3_pin_kpi_and_brief_export(self):
+        self.log("[Test 28] Testing Phase 3 Pin as KPI Monitor and Export Executive Brief (.md) from Chat...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        # Submit a SQL query so result card renders with Pin KPI and Export Brief buttons
+        input_box = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "user-input"))
+        )
+        input_box.clear()
+        input_box.send_keys("SELECT COUNT(*) AS patient_count FROM patients;")
+        driver.find_element(By.ID, "send-button").click()
+
+        WebDriverWait(driver, 45).until(
+            EC.visibility_of_element_located((By.CLASS_NAME, "result-table"))
+        )
+
+        pin_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CLASS_NAME, "pin-kpi-btn"))
+        )
+        export_brief_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CLASS_NAME, "export-brief-btn"))
+        )
+        self.assertTrue(export_brief_btn.is_displayed())
+
+        pin_btn.click()
+        WebDriverWait(driver, 10).until(
+            lambda d: "Pinned!" in pin_btn.text
+        )
+        export_brief_btn.click()
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "30_Pin_KPI_and_Export_Brief.png"))
+        self.log("-> SUCCESS: Pin KPI and Export Brief (.md) verified in chat UI.")
+
+        self._test_has_failed = False
+        self.logout()
+
 if __name__ == "__main__":
     unittest.main()

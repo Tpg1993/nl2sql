@@ -102,7 +102,36 @@ class KPIMonitorService:
             base_dir = os.path.dirname(os.path.abspath(__file__))
             db_path = os.path.join(base_dir, "kpi_monitors.db")
         self.db_path = db_path
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self.last_run_at: Optional[str] = None
         self._init_db()
+
+    def start_background(self, engine: Any, interval_seconds: int = 300) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+
+        def _loop():
+            while not self._stop_event.is_set():
+                try:
+                    self.evaluate_all(engine)
+                    self.last_run_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                except Exception as e:
+                    print(f"[KPIMonitorService] Background evaluation error: {e}")
+                self._stop_event.wait(interval_seconds)
+
+        self._thread = threading.Thread(target=_loop, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def get_scheduler_status(self) -> Dict[str, Any]:
+        return {
+            "running": bool(self._thread and self._thread.is_alive()),
+            "last_run_at": self.last_run_at,
+            "monitor_count": len(self.list_monitors()),
+        }
 
     def _init_db(self) -> None:
         conn = sqlite3.connect(self.db_path)

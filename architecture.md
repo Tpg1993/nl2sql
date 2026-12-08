@@ -136,3 +136,4 @@ Implemented in [backend/app.py](backend/app.py), the backend exposes APIs catego
 | `POST /api/query/stream` | Authenticated Users | Streams real-time NL2SQL agent execution stages via Server-Sent Events (SSE). | **Yes** |
 | `GET /api/config/discover-intelligence` | Administrators | Mines audit logs and feedback for candidate Metrics, Few-Shots, and Synonyms + Vector Library stats. | No |
 | `POST /api/config/approve-candidate` | Administrators | Promotes an approved candidate metric, few-shot, or synonym into `semantic_layer.yaml` and hot-reloads. | No |
+| `GET /api/config/scheduler-status` | Administrators | Returns FastAPI `lifespan` background scheduler status for Audit Daemon, KPI Monitors, and Vector Store adapter. | No |

@@ -1,0 +1,36 @@
+name: NL2SQL CI & Genie Benchmark Gate
+
+on:
+  push:
+    branches: [ main, master, "v*" ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  unit-tests-and-benchmarks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Unit & API Test Suite
+        env:
+          TESTING: "true"
+        run: |
+          pytest tests/ --ignore=tests/test_selenium.py -v
+
+      - name: Run Genie Benchmark Accuracy Gate (>= 80%)
+        env:
+          TESTING: "true"
+        run: |
+          python -c "from backend.app import agent; from backend.benchmarks import GenieBenchmarkRunner; res = GenieBenchmarkRunner(agent).run_benchmarks(run_live_llm=False); print(res); assert res['accuracy_pct'] >= 80.0, f'Benchmark gate failed: {res[\"accuracy_pct\"]}%'"

@@ -2,6 +2,7 @@ import ast
 import os
 import time
 import re
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -312,10 +313,27 @@ ALLOWED_ORIGINS = [origin.strip() for origin in os.environ.get("ALLOWED_ORIGINS"
 is_testing = os.environ.get("TESTING", "false").lower() == "true"
 limiter = Limiter(key_func=get_remote_address, enabled=not is_testing)
 
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    # Start background governance daemons when not in unit test mode
+    if not is_testing:
+        interval = int(os.environ.get("GOVERNANCE_SCAN_INTERVAL_SECONDS", "300"))
+        if audit_daemon:
+            audit_daemon.start_background(interval_seconds=interval)
+        if kpi_service and agent:
+            kpi_service.start_background(agent.engine, interval_seconds=interval)
+    yield
+    if audit_daemon:
+        audit_daemon.stop()
+    if kpi_service:
+        kpi_service.stop()
+
+
 app = FastAPI(
     title="EHR SQL Agent API",
     description="API server for natural language querying of EHR data using LangGraph and LangChain.",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Enable CORS (restricted to ALLOWED_ORIGINS)
@@ -1562,9 +1580,10 @@ def stream_query(query_req: QueryRequest, current_user: dict = Depends(get_curre
     import json
 
     def event_generator():
+        t0 = time.perf_counter()
         yield f"event: stage\ndata: {json.dumps({'stage': 'ontology_rag', 'message': 'Resolving ontology concepts & schema...'})}\n\n"
         onto = agent.ontology.resolve_concepts(query_req.question)
-        yield f"event: stage\ndata: {json.dumps({'stage': 'sql_generation', 'message': 'Generating & auditing SQL...', 'resolved_tables': onto.get('resolved_tables', [])})}\n\n"
+        yield f"event: stage\ndata: {json.dumps({'stage': 'sql_generation', 'message': 'Generating, auditing & executing SQL...', 'resolved_tables': onto.get('resolved_tables', [])})}\n\n"
         res = agent.query_detailed(
             query_req.question,
             user_context=current_user,
@@ -1572,7 +1591,85 @@ def stream_query(query_req: QueryRequest, current_user: dict = Depends(get_curre
             skip_clarification=query_req.skip_clarification,
             deep_research=query_req.deep_research,
         )
-        yield f"event: complete\ndata: {json.dumps({'stage': 'complete', 'query': res.get('query', ''), 'summary': res.get('summary', ''), 'needs_clarification': res.get('needs_clarification', False), 'assumptions': res.get('assumptions', []), 'followups': res.get('followups', [])})}\n\n"
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+        if res.get("needs_clarification"):
+            payload = {
+                "stage": "complete",
+                "success": True,
+                "cached": False,
+                "latency_ms": elapsed_ms,
+                "needs_clarification": True,
+                "clarification_question": res.get("clarification_question", ""),
+                "clarification_options": res.get("clarification_options", []),
+                "query": "",
+                "result": [],
+                "summary": res.get("clarification_question", ""),
+            }
+            yield f"event: complete\ndata: {json.dumps(payload, default=str)}\n\n"
+            return
+
+        raw_result = res.get("result", "")
+        success = True
+        error_message = None
+        if isinstance(raw_result, str) and raw_result.startswith("Error executing query:"):
+            if "Security violation" in raw_result or "Cost violation" in raw_result:
+                parsed_data = raw_result
+            else:
+                success = False
+                error_message = raw_result
+                parsed_data = []
+        else:
+            try:
+                parsed_data = ast.literal_eval(raw_result)
+            except Exception:
+                parsed_data = raw_result
+
+        masked_data = apply_policy_masking(parsed_data, res.get("query", ""), current_user, agent)
+
+        if audit_ledger:
+            try:
+                audit_ledger.write_audit_log(
+                    username=current_user.get("username", "anonymous"),
+                    role=current_user.get("role", "researcher"),
+                    prompt=query_req.question,
+                    sql_query=res.get("query", ""),
+                    latency_ms=elapsed_ms,
+                    dataset=masked_data,
+                )
+            except Exception:
+                pass
+
+        payload = {
+            "stage": "complete",
+            "success": success,
+            "cached": False,
+            "latency_ms": elapsed_ms,
+            "query": res.get("query", ""),
+            "result": masked_data,
+            "summary": res.get("summary", ""),
+            "tokens": res.get("tokens"),
+            "latency_breakdown": res.get("latency_breakdown", {}),
+            "model": res.get("model", "gpt-4o-mini"),
+            "retries": res.get("retries", 0),
+            "is_expert_matched": res.get("is_expert_matched", False),
+            "lineage": res.get("lineage", {}),
+            "estimated_cost": res.get("estimated_cost", 0.0),
+            "retrieved_tables": res.get("retrieved_tables", []),
+            "rag_savings_pct": res.get("rag_savings_pct", 0.0),
+            "retrieved_few_shots": res.get("retrieved_few_shots", []),
+            "scan_breakdown": res.get("scan_breakdown", []),
+            "optimizer_advisories": res.get("optimizer_advisories", []),
+            "raw_plan": res.get("raw_plan", ""),
+            "needs_clarification": False,
+            "ontology_matches": res.get("ontology_matches", {}),
+            "matched_values": res.get("matched_values", []),
+            "assumptions": res.get("assumptions", []),
+            "followups": res.get("followups", []),
+            "research_steps": res.get("research_steps", []),
+            "error": error_message,
+        }
+        yield f"event: complete\ndata: {json.dumps(payload, default=str)}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
@@ -1629,3 +1726,15 @@ def approve_semantic_candidate(req: CandidateApprovalPayload, current_user: dict
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/config/scheduler-status")
+def get_scheduler_status(current_user: dict = Depends(get_current_user)):
+    """Returns background scheduler status for AuditVerificationDaemon, KPIMonitorService, and VectorStore."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    return {
+        "audit_daemon": audit_daemon.get_status() if audit_daemon else {},
+        "kpi_scheduler": kpi_service.get_scheduler_status() if kpi_service else {},
+        "vector_store": agent.few_shot_library.vector_store.get_backend_info() if agent else {},
+    }

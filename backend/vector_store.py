@@ -7,14 +7,41 @@ from typing import List, Dict, Any, Optional
 
 
 class PersistentVectorStore:
-    """SQLite-backed persistent vector index for scaling Few-Shot examples and Value/Metadata embeddings."""
+    """Persistent vector index with pluggable backend adapter (`sqlite` default, optional `chroma` / `qdrant`)."""
 
-    def __init__(self, db_path: Optional[str] = None) -> None:
+    def __init__(self, db_path: Optional[str] = None, backend: Optional[str] = None) -> None:
         if db_path is None:
             base_dir = os.path.dirname(os.path.abspath(__file__))
             db_path = os.path.join(base_dir, "vector_index.db")
         self.db_path = db_path
+        self.requested_backend = (backend or os.environ.get("VECTOR_STORE_BACKEND", "sqlite")).lower()
+        self.active_backend = "sqlite"
+        self._external_client = None
+
+        if self.requested_backend == "chroma":
+            try:
+                import chromadb  # type: ignore
+                self._external_client = chromadb.PersistentClient(path=os.path.dirname(self.db_path))
+                self.active_backend = "chroma"
+            except Exception:
+                self.active_backend = "sqlite"
+        elif self.requested_backend == "qdrant":
+            try:
+                from qdrant_client import QdrantClient  # type: ignore
+                qdrant_url = os.environ.get("QDRANT_URL", ":memory:")
+                self._external_client = QdrantClient(location=qdrant_url)
+                self.active_backend = "qdrant"
+            except Exception:
+                self.active_backend = "sqlite"
+
         self._init_db()
+
+    def get_backend_info(self) -> Dict[str, str]:
+        return {
+            "requested_backend": self.requested_backend,
+            "active_backend": self.active_backend,
+            "db_path": self.db_path,
+        }
 
     def _init_db(self) -> None:
         conn = sqlite3.connect(self.db_path)

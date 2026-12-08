@@ -4,7 +4,22 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v27_semantic_intelligence_and_vector_rag](#v27_semantic_intelligence_and_vector_rag) (Current Active Branch)
+## [v29_phase2_phase3_production_and_proactive_bi](#v29_phase2_phase3_production_and_proactive_bi) (Current Active Branch)
+*   **Release Focus**: Phase 2 (Production Automation & Distributed Scale) and Phase 3 (Analyst Collaboration & Proactive BI).
+*   **FastAPI `lifespan` Governance Scheduler (`backend/app.py`, `backend/governance_daemon.py`)**: Automatically starts `AuditVerificationDaemon` and `KPIMonitorService` background loops on server boot (when `TESTING` is false) and exposes `GET /api/config/scheduler-status`.
+*   **Pluggable External Vector DB Adapter (`backend/vector_store.py`)**: Added `VECTOR_STORE_BACKEND` (`sqlite` default, optional `chroma` / `qdrant` with graceful SQLite fallback) and `get_backend_info()`.
+*   **CI/CD & Benchmark Regression Gate (`.github/workflows/ci.yml`)**: Added GitHub Actions workflow running the full unit test suite and enforcing `GenieBenchmarkRunner` accuracy `>= 80%`.
+*   **Pin as KPI Monitor & Executive Brief Export (`frontend/app.js`)**: Added one-click **Pin KPI** (`.pin-kpi-btn`) and **Export Brief (.md)** (`.export-brief-btn`) actions on chat result cards.
+*   **Verification**: 81 unit tests passed (including `tests/test_phase2_phase3.py`) and Selenium E2E `test_28_phase2_phase3_pin_kpi_and_brief_export` verified with screenshot `30_Pin_KPI_and_Export_Brief.png`.
+
+## [v28_phase1_ui_streaming_and_governance_parity](#v28_phase1_ui_streaming_and_governance_parity)
+*   **Release Focus**: Phase 1 Frontend UI Parity — Live SSE Streaming, Visual Ontology Graph, Audit Daemon Scan UI, and KPI Monitors Management UI.
+*   **Live SSE Query Streaming (`backend/app.py`, `frontend/`)**: Upgraded `POST /api/query/stream` to emit full policy-masked `complete` payloads and added the **Stream** toggle (`#sse-stream-toggle`) in `frontend/index.html` + `submitQuestion()` SSE reader in `frontend/app.js` showing real-time agent stage progress.
+*   **Visual Ontology Graph (`frontend/app.js`, `frontend/index.html`)**: Added `renderOntologyVisualGraph()` rendering a pure-SVG `is_a` concept hierarchy & entity diagram above the Ontology JSON editor (`#ontology-visual-graph`).
+*   **Audit Daemon & KPI Monitors UI (`frontend/app.js`, `frontend/index.html`)**: Added **Daemon Scan** (`#run-audit-daemon-scan-btn`) inside the Audit Logs tab and a full **KPI Monitors** tab (`#tab-kpi-monitors`) supporting creation, evaluation, threshold alerting, and deletion.
+*   **Verification**: Verified via Selenium E2E `test_27_phase1_ui_streaming_kpi_and_ontology_graph` with screenshots `28_Visual_Ontology_Graph.png` and `29_KPI_Monitors_UI.png`.
+
+## [v27_semantic_intelligence_and_vector_rag](#v27_semantic_intelligence_and_vector_rag)
 *   **Release Focus**: Enterprise Persistent Vector Few-Shot Library & Automated Semantic Discovery (Metrics, Few-Shots, Synonyms).
 *   **Persistent Vector Few-Shot Library (`backend/few_shot_library.py`, `backend/vector_store.py`)**: Integrated `FewShotLibrary` with `PersistentVectorStore` (`vector_index.db`) for content-hash-cached embeddings, TF-IDF vector persistence, and incremental `add_example()` ingestion.
 *   **Semantic Intelligence Engine (`backend/semantic_discovery.py`)**: Mines `audit_ledger.db` and `query_feedback` using SQLGlot AST analysis to recommend Candidate Metrics, Candidate Few-Shot Examples, and Candidate Ontology Synonyms.
