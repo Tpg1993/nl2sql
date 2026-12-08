@@ -2110,5 +2110,65 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         self._test_has_failed = False
         self.logout()
 
+    def test_30_phase2_genie_spaces_and_dashboards(self):
+        self.log("[Test 30] Testing Genie Space Selector, Pin to Dashboard, and Lakeview Dashboards modal...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        # 1. Verify Genie Space selector populates
+        space_sel = WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.ID, "genie-space-select"))
+        )
+        space_sel.click()
+        WebDriverWait(driver, 10).until(
+            lambda d: len(space_sel.find_elements(By.TAG_NAME, "option")) >= 3
+        )
+
+        # 2. Run query and Pin to Dashboard
+        inp = driver.find_element(By.ID, "user-input")
+        inp.clear()
+        inp.send_keys("SELECT COUNT(*) AS total_patients FROM patients;")
+        driver.find_element(By.ID, "send-button").click()
+
+        WebDriverWait(driver, 45).until(
+            EC.visibility_of_element_located((By.CLASS_NAME, "result-table"))
+        )
+        pin_dash_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CLASS_NAME, "pin-dashboard-btn"))
+        )
+        pin_dash_btn.click()
+        WebDriverWait(driver, 10).until(
+            lambda d: "Dashboard Pinned!" in pin_dash_btn.text
+        )
+
+        # 3. Open Lakeview Dashboards modal, Refresh All, and capture screenshot
+        driver.find_element(By.ID, "open-dashboards-btn").click()
+        grid = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "dashboard-widgets-grid"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "SELECT COUNT(*) AS total_patients FROM patients" in grid.text
+        )
+        driver.find_element(By.ID, "refresh-dashboard-btn").click()
+        time.sleep(1)
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "32_Genie_Spaces_and_Dashboards.png"))
+        self.log("-> SUCCESS: Genie Spaces & Lakeview Dashboards modal verified.")
+
+        # Cleanup pinned widget & close modal
+        del_btn = grid.find_element(By.XPATH, ".//button[contains(text(), 'Remove')]")
+        del_btn.click()
+        time.sleep(0.5)
+        driver.find_element(By.ID, "close-dashboards-btn").click()
+
+        self._test_has_failed = False
+        self.logout()
+
 if __name__ == "__main__":
     unittest.main()

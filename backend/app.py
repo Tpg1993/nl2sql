@@ -366,14 +366,20 @@ except Exception as e:
 try:
     from .audit_ledger import AuditLedger
     from .governance_daemon import AuditVerificationDaemon, KPIMonitorService
+    from .spaces import GenieSpaceManager
+    from .dashboards import DashboardManager
     audit_ledger = AuditLedger()
     audit_daemon = AuditVerificationDaemon(audit_ledger)
     kpi_service = KPIMonitorService()
+    space_manager = GenieSpaceManager()
+    dashboard_manager = DashboardManager()
 except Exception as e:
     print(f"Error initializing audit ledger: {e}")
     audit_ledger = None
     audit_daemon = None
     kpi_service = None
+    space_manager = None
+    dashboard_manager = None
 
 
 class QueryRequest(BaseModel):
@@ -381,6 +387,7 @@ class QueryRequest(BaseModel):
     thread_id: str | None = None
     skip_clarification: bool = False
     deep_research: bool = False
+    space_id: str | None = None
 
 
 class FeedbackRequest(BaseModel):
@@ -1130,9 +1137,15 @@ def run_query(request: Request, query_req: QueryRequest, current_user: dict = De
 
     # 2. Run agent if cache miss
     try:
+        effective_user = dict(current_user)
+        if query_req.space_id and space_manager:
+            sp = space_manager.get_space(query_req.space_id)
+            if sp and sp.get("allowed_tables"):
+                effective_user["space_allowed_tables"] = sp["allowed_tables"]
+
         res = agent.query_detailed(
             query_req.question,
-            user_context=current_user,
+            user_context=effective_user,
             thread_id=query_req.thread_id,
             skip_clarification=query_req.skip_clarification,
             deep_research=query_req.deep_research,
@@ -1804,3 +1817,101 @@ def get_catalog_lineage_graph(current_user: dict = Depends(get_current_user)):
             "edges": len(edges),
         },
     }
+
+
+# ===== Genie Spaces & Lakeview Dashboards Endpoints =====
+
+class GenieSpacePayload(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    allowed_tables: list[str] = []
+    instructions: str = ""
+
+
+@app.get("/api/spaces")
+def list_genie_spaces(current_user: dict = Depends(get_current_user)):
+    if not space_manager:
+        raise HTTPException(status_code=500, detail="Space manager not initialized.")
+    return {"spaces": space_manager.list_spaces()}
+
+
+@app.post("/api/spaces")
+def create_genie_space(payload: GenieSpacePayload, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not space_manager:
+        raise HTTPException(status_code=500, detail="Space manager not initialized.")
+    return space_manager.create_space(
+        space_id=payload.id,
+        name=payload.name,
+        description=payload.description,
+        allowed_tables=payload.allowed_tables,
+        instructions=payload.instructions,
+    )
+
+
+@app.delete("/api/spaces/{space_id}")
+def delete_genie_space(space_id: str, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not space_manager:
+        raise HTTPException(status_code=500, detail="Space manager not initialized.")
+    return {"deleted": space_manager.delete_space(space_id)}
+
+
+class DashboardCreatePayload(BaseModel):
+    name: str
+    description: str = ""
+
+
+class DashboardWidgetPayload(BaseModel):
+    title: str
+    sql_query: str
+    question: str = ""
+    widget_type: str = "table"
+    last_result: list | dict | str = []
+
+
+@app.get("/api/dashboards")
+def list_dashboards(current_user: dict = Depends(get_current_user)):
+    if not dashboard_manager:
+        raise HTTPException(status_code=500, detail="Dashboard manager not initialized.")
+    return {"dashboards": dashboard_manager.list_dashboards()}
+
+
+@app.post("/api/dashboards")
+def create_dashboard(payload: DashboardCreatePayload, current_user: dict = Depends(get_current_user)):
+    if not dashboard_manager:
+        raise HTTPException(status_code=500, detail="Dashboard manager not initialized.")
+    return dashboard_manager.create_dashboard(name=payload.name, description=payload.description)
+
+
+@app.post("/api/dashboards/{dashboard_id}/widgets")
+def add_dashboard_widget(dashboard_id: int, payload: DashboardWidgetPayload, current_user: dict = Depends(get_current_user)):
+    if not dashboard_manager:
+        raise HTTPException(status_code=500, detail="Dashboard manager not initialized.")
+    if agent and payload.sql_query:
+        agent.audit_sql_query(payload.sql_query)
+    return dashboard_manager.add_widget(
+        dashboard_id=dashboard_id,
+        title=payload.title,
+        sql_query=payload.sql_query,
+        question=payload.question,
+        widget_type=payload.widget_type,
+        last_result=payload.last_result,
+    )
+
+
+@app.post("/api/dashboards/{dashboard_id}/refresh")
+def refresh_dashboard(dashboard_id: int, current_user: dict = Depends(get_current_user)):
+    if not dashboard_manager or not agent:
+        raise HTTPException(status_code=500, detail="Dashboard manager or agent not initialized.")
+    return dashboard_manager.refresh_dashboard(dashboard_id, agent.engine)
+
+
+@app.delete("/api/dashboards/{dashboard_id}/widgets/{widget_id}")
+def delete_dashboard_widget(dashboard_id: int, widget_id: int, current_user: dict = Depends(get_current_user)):
+    if not dashboard_manager:
+        raise HTTPException(status_code=500, detail="Dashboard manager not initialized.")
+    return {"deleted": dashboard_manager.delete_widget(dashboard_id, widget_id)}

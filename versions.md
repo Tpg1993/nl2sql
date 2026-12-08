@@ -4,7 +4,13 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v28_sql_abac_pushdown_and_oidc](#v28_sql_abac_pushdown_and_oidc) (Current Active Branch)
+## [v29_genie_spaces_and_dashboards](#v29_genie_spaces_and_dashboards) (Current Active Branch)
+*   **Release Focus**: Phase 2 — Scoped Genie Spaces & Lakeview Multi-Widget Dashboards.
+*   **Scoped Genie Spaces (`backend/spaces.py`, `backend/agent.py`, `backend/app.py`, `frontend/`)**: Added `GenieSpaceManager` (`spaces.db`) with pre-seeded domain workspaces (`All Domains`, `Clinical Operations`, `Pharmacy & Safety`), `GET/POST/DELETE /api/spaces`, `space_id` schema scoping, and `#genie-space-select` header dropdown.
+*   **Lakeview Multi-Widget Dashboards (`backend/dashboards.py`, `backend/app.py`, `frontend/`)**: Added `DashboardManager` (`dashboards.db`), `/api/dashboards*` CRUD + refresh endpoints, **Pin to Dashboard** button on chat result cards, and the **Lakeview Dashboards** modal (`#dashboards-overlay`).
+*   **Verification**: 86 unit tests passed (including `tests/test_phase2_spaces_dashboards.py`) and Selenium E2E `test_30_phase2_genie_spaces_and_dashboards` verified with screenshot `32_Genie_Spaces_and_Dashboards.png`.
+
+## [v28_sql_abac_pushdown_and_oidc](#v28_sql_abac_pushdown_and_oidc)
 *   **Release Focus**: Unity Catalog–Style SQL AST ABAC Pushdown, Enterprise OIDC/SSO Auth, and Catalog Lineage & Sensitivity Tags.
 *   **SQL AST ABAC Pushdown (`backend/sql_governance.py`, `backend/agent.py`)**: Added `SQLGovernanceRewriter.rewrite_for_abac()` using `sqlglot` to inject row-level `WHERE` predicates into SQL ASTs *before* execution so aggregates (`COUNT`, `SUM`, `AVG`) obey ABAC policies.
 *   **Enterprise OIDC / SSO (`backend/auth.py`, `backend/app.py`)**: Added `validate_oidc_token()` (JWKS `RS256` & `HS256` support, IdP group-to-RBAC mapping) and `GET /api/auth/sso-config` with transparent fallback to local JWT auth.

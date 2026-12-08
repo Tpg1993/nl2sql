@@ -342,6 +342,33 @@ window.addEventListener("DOMContentLoaded", () => {
         runKpiBtn.addEventListener("click", runKPIMonitorsUI);
     }
 
+    // Genie Spaces & Lakeview Dashboards
+    const spaceSelect = document.getElementById("genie-space-select");
+    if (spaceSelect) {
+        spaceSelect.addEventListener("focus", loadGenieSpaces);
+        if (localStorage.getItem("access_token")) loadGenieSpaces();
+    }
+    const openDashBtn = document.getElementById("open-dashboards-btn");
+    const dashOverlay = document.getElementById("dashboards-overlay");
+    const closeDashBtn = document.getElementById("close-dashboards-btn");
+    if (openDashBtn && dashOverlay) {
+        openDashBtn.addEventListener("click", () => {
+            dashOverlay.style.display = "flex";
+            loadDashboardsUI();
+        });
+    }
+    if (closeDashBtn && dashOverlay) {
+        closeDashBtn.addEventListener("click", () => {
+            dashOverlay.style.display = "none";
+        });
+    }
+    const createDashBtn = document.getElementById("create-dashboard-btn");
+    if (createDashBtn) createDashBtn.addEventListener("click", createDashboardUI);
+    const refreshDashBtn = document.getElementById("refresh-dashboard-btn");
+    if (refreshDashBtn) refreshDashBtn.addEventListener("click", refreshDashboardUI);
+    const dashSelect = document.getElementById("dashboard-select");
+    if (dashSelect) dashSelect.addEventListener("change", renderSelectedDashboard);
+
     // Genie Benchmarks run button
     const runBenchmarksBtn = document.getElementById("run-benchmarks-btn");
     if (runBenchmarksBtn) {
@@ -635,7 +662,8 @@ async function submitQuestion(question, options = {}) {
                     question,
                     thread_id: getOrCreateThreadId(),
                     skip_clarification: skipClarification,
-                    deep_research: isDeepResearch
+                    deep_research: isDeepResearch,
+                    space_id: document.getElementById("genie-space-select")?.value || "default"
                 })
             });
 
@@ -683,7 +711,8 @@ async function submitQuestion(question, options = {}) {
                     question,
                     thread_id: getOrCreateThreadId(),
                     skip_clarification: skipClarification,
-                    deep_research: isDeepResearch
+                    deep_research: isDeepResearch,
+                    space_id: document.getElementById("genie-space-select")?.value || "default"
                 })
             });
             
@@ -970,6 +999,7 @@ function appendAssistantResponse(sqlQuery, queryResult, tokens, cached = false, 
                     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                         ${(Array.isArray(queryResult) && queryResult.length > 0) ? `<button class="export-csv-btn" onclick="triggerCSVDownload(this)"><i class="fa-solid fa-download"></i> Export CSV</button>` : ""}
                         ${sqlQuery ? `<button class="export-csv-btn pin-kpi-btn" data-question="${encodeURIComponent(questionText || 'Pinned KPI')}" data-sql="${encodeURIComponent(sqlQuery)}" onclick="pinQueryAsKPI(this)"><i class="fa-solid fa-thumbtack"></i> Pin KPI</button>` : ""}
+                        ${sqlQuery ? `<button class="export-csv-btn pin-dashboard-btn" data-question="${encodeURIComponent(questionText || 'Widget')}" data-sql="${encodeURIComponent(sqlQuery)}" data-result="${encodeURIComponent(JSON.stringify(Array.isArray(queryResult) ? queryResult.slice(0, 20) : []))}" onclick="pinToDashboardUI(this)"><i class="fa-solid fa-table-columns"></i> Pin to Dashboard</button>` : ""}
                         <button class="export-csv-btn export-brief-btn" data-question="${encodeURIComponent(questionText || 'Analysis')}" data-sql="${encodeURIComponent(sqlQuery || '')}" data-summary="${encodeURIComponent(summary || '')}" data-assumptions="${encodeURIComponent(JSON.stringify(safeAssumptions))}" data-steps="${encodeURIComponent(JSON.stringify(safeResearchSteps))}" onclick="exportExecutiveBrief(this)"><i class="fa-solid fa-file-lines"></i> Export Brief (.md)</button>
                     </div>
                     ${tableHtml}
@@ -3790,5 +3820,130 @@ async function loadCatalogLineageUI() {
         `;
     } catch (err) {
         panel.innerHTML = `<span style="color:#f87171;">Failed to load lineage graph: ${err.message}</span>`;
+    }
+}
+
+
+// ===== Genie Spaces & Lakeview Dashboards UI =====
+let __cachedDashboards = [];
+
+async function loadGenieSpaces() {
+    const sel = document.getElementById("genie-space-select");
+    if (!sel || !localStorage.getItem("access_token")) return;
+    try {
+        const res = await fetch(`${API_BASE}/spaces`, { headers: getAuthHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        const current = sel.value || "default";
+        sel.innerHTML = (data.spaces || []).map(sp =>
+            `<option value="${sp.id}">Space: ${sp.name}</option>`
+        ).join("");
+        if ([...sel.options].some(o => o.value === current)) sel.value = current;
+    } catch (e) {
+        console.warn("Could not load Genie spaces:", e);
+    }
+}
+
+async function loadDashboardsUI() {
+    const sel = document.getElementById("dashboard-select");
+    const grid = document.getElementById("dashboard-widgets-grid");
+    if (!sel || !grid) return;
+    grid.innerHTML = `<div style="color:var(--text-muted); font-size:0.8rem;">Loading dashboards...</div>`;
+    try {
+        const res = await fetch(`${API_BASE}/dashboards`, { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        __cachedDashboards = data.dashboards || [];
+        const prevId = sel.value;
+        sel.innerHTML = __cachedDashboards.map(d => `<option value="${d.id}">${d.name} (${(d.widgets || []).length} widgets)</option>`).join("");
+        if (prevId && [...sel.options].some(o => o.value === prevId)) sel.value = prevId;
+        renderSelectedDashboard();
+    } catch (err) {
+        grid.innerHTML = `<div style="color:#f87171;">Failed to load dashboards: ${err.message}</div>`;
+    }
+}
+
+function renderSelectedDashboard() {
+    const sel = document.getElementById("dashboard-select");
+    const grid = document.getElementById("dashboard-widgets-grid");
+    if (!sel || !grid) return;
+    const dashId = parseInt(sel.value, 10);
+    const dash = __cachedDashboards.find(d => d.id === dashId) || __cachedDashboards[0];
+    if (!dash || !dash.widgets || dash.widgets.length === 0) {
+        grid.innerHTML = `<div style="color:var(--text-muted); font-size:0.82rem; padding:12px;">No widgets pinned to this dashboard yet. Use "Pin to Dashboard" on any query result in chat.</div>`;
+        return;
+    }
+    grid.innerHTML = dash.widgets.map(w => {
+        const rows = Array.isArray(w.last_result) ? w.last_result : [];
+        const preview = rows.slice(0, 5).map(r => `<tr>${(Array.isArray(r) ? r : Object.values(r)).map(c => `<td style="padding:4px 6px; border-bottom:1px solid rgba(255,255,255,0.05);">${c}</td>`).join("")}</tr>`).join("");
+        return `
+            <div class="ontology-card" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="color:#93c5fd; font-size:0.85rem;">${w.title}</strong>
+                    <button class="action-btn" onclick="deleteDashboardWidgetUI(${dash.id}, ${w.id})" style="font-size:0.7rem; padding:2px 6px; color:#f87171;">Remove</button>
+                </div>
+                <code style="font-size:0.68rem; color:var(--text-muted);">${w.sql_query}</code>
+                ${rows.length > 0 ? `<table style="width:100%; font-size:0.75rem; border-collapse:collapse;">${preview}</table>` : `<div style="font-size:0.75rem; color:var(--text-muted);">No rows (click Refresh All)</div>`}
+            </div>
+        `;
+    }).join("");
+}
+
+async function createDashboardUI() {
+    const inp = document.getElementById("new-dashboard-name");
+    const name = (inp?.value || "").trim();
+    if (!name) return;
+    const headers = getAuthHeaders();
+    headers["Content-Type"] = "application/json";
+    await fetch(`${API_BASE}/dashboards`, {
+        method: "POST",
+        headers: headers,
+        body: JSON.stringify({ name })
+    });
+    if (inp) inp.value = "";
+    loadDashboardsUI();
+}
+
+async function refreshDashboardUI() {
+    const sel = document.getElementById("dashboard-select");
+    if (!sel || !sel.value) return;
+    await fetch(`${API_BASE}/dashboards/${sel.value}/refresh`, {
+        method: "POST",
+        headers: getAuthHeaders()
+    });
+    loadDashboardsUI();
+}
+
+async function deleteDashboardWidgetUI(dashboardId, widgetId) {
+    await fetch(`${API_BASE}/dashboards/${dashboardId}/widgets/${widgetId}`, {
+        method: "DELETE",
+        headers: getAuthHeaders()
+    });
+    loadDashboardsUI();
+}
+
+async function pinToDashboardUI(btnEl) {
+    if (!btnEl) return;
+    const title = decodeURIComponent(btnEl.getAttribute("data-question") || "Pinned Widget").substring(0, 60);
+    const sqlQuery = decodeURIComponent(btnEl.getAttribute("data-sql") || "");
+    const lastResult = JSON.parse(decodeURIComponent(btnEl.getAttribute("data-result") || "[]"));
+    if (!sqlQuery) return;
+    try {
+        const listRes = await fetch(`${API_BASE}/dashboards`, { headers: getAuthHeaders() });
+        const listData = await listRes.json();
+        const dashId = (listData.dashboards && listData.dashboards[0]) ? listData.dashboards[0].id : 1;
+
+        const headers = getAuthHeaders();
+        headers["Content-Type"] = "application/json";
+        const res = await fetch(`${API_BASE}/dashboards/${dashId}/widgets`, {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify({ title, sql_query: sqlQuery, question: title, widget_type: "table", last_result: lastResult })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        btnEl.innerHTML = `<i class="fa-solid fa-check" style="color:#4ade80;"></i> Dashboard Pinned!`;
+        btnEl.disabled = true;
+    } catch (err) {
+        alert("Failed to pin to dashboard: " + err.message);
     }
 }

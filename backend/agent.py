@@ -351,6 +351,11 @@ class EHRQueryAgent:
         
         # Call Metadata RAG to get relevant tables
         retrieved_tables = self.metadata_rag.retrieve_tables(user_question, top_k=3)
+        user_ctx = state.get("user_context") or {}
+        allowed_tables = user_ctx.get("space_allowed_tables")
+        if allowed_tables:
+            scoped = [t for t in retrieved_tables if t in allowed_tables]
+            retrieved_tables = scoped if scoped else allowed_tables[:3]
         print(f"-> RAG Retrieved Tables: {retrieved_tables}")
 
         # Resolve Ontology concepts & Value-index entity grounding

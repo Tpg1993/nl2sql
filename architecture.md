@@ -139,3 +139,5 @@ Implemented in [backend/app.py](backend/app.py), the backend exposes APIs catego
 | `GET /api/config/scheduler-status` | Administrators | Returns FastAPI `lifespan` background scheduler status for Audit Daemon, KPI Monitors, and Vector Store adapter. | No |
 | `GET /api/auth/sso-config` | Public / All Users | Returns enterprise OIDC/SSO configuration status (`oidc_enabled`, `issuer`, `audience`). | No |
 | `GET /api/config/lineage-graph` | Administrators | Returns Unity Catalog-style Table → Column (Sensitivity Tags) → Metric → KPI Monitor lineage graph. | No |
+| `GET/POST/DELETE /api/spaces` | Authenticated / Admin | Lists, creates, or deletes scoped Genie domain workspaces (`space_id`). | No |
+| `GET/POST/DELETE /api/dashboards` | Authenticated Users | Manages Lakeview-style multi-widget dashboards, pinned widgets, and live SQL refresh. | No |

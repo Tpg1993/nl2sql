@@ -148,6 +148,12 @@
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 12px;">
+                    <select id="genie-space-select" class="form-select" title="Select Genie Domain Space" style="background: rgba(30,41,59,0.8); border: 1px solid rgba(139,92,246,0.35); color: #e2e8f0; border-radius: 16px; padding: 5px 10px; font-size: 0.75rem;">
+                        <option value="default">Space: All Domains</option>
+                    </select>
+                    <button id="open-dashboards-btn" class="theme-toggle-btn" title="Lakeview Dashboards">
+                        <i class="fa-solid fa-table-columns"></i>
+                    </button>
                     <div id="user-role-badge" class="role-badge" style="display: none; align-items: center; gap: 6px; padding: 6px 12px; background: rgba(123, 44, 191, 0.15); border: 1px solid rgba(123, 44, 191, 0.3); border-radius: 20px; font-size: 0.75rem; font-weight: 600; color: #d8b4fe;">
                         <i class="fa-solid fa-user-shield"></i>
                         <span id="user-role-text">Researcher</span>
@@ -527,6 +533,34 @@
                 <div class="chart-canvas-container">
                     <canvas id="query-chart-canvas"></canvas>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Lakeview Multi-Widget Dashboards Modal -->
+    <div class="settings-drawer-overlay" id="dashboards-overlay" style="display: none;">
+        <div class="settings-drawer" style="max-width: 960px;">
+            <div class="settings-header">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <i class="fa-solid fa-table-columns settings-logo"></i>
+                    <h2>Lakeview Multi-Widget Dashboards</h2>
+                </div>
+                <button id="close-dashboards-btn" class="close-settings-btn" title="Close Dashboards">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="settings-body" style="padding: 16px; overflow-y: auto;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
+                    <select id="dashboard-select" class="form-select" style="min-width: 240px;"></select>
+                    <div style="display:flex; gap:8px;">
+                        <input type="text" id="new-dashboard-name" class="form-input" placeholder="New dashboard name..." style="width:180px;" />
+                        <button class="action-btn" id="create-dashboard-btn">+ New Dashboard</button>
+                        <button class="action-btn" id="refresh-dashboard-btn" style="background: rgba(16,185,129,0.2); border-color: rgba(16,185,129,0.4); color: #4ade80;">
+                            <i class="fa-solid fa-rotate"></i> Refresh All
+                        </button>
+                    </div>
+                </div>
+                <div id="dashboard-widgets-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px;"></div>
             </div>
         </div>
     </div>
