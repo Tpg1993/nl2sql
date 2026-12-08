@@ -4,7 +4,14 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v29_genie_spaces_and_dashboards](#v29_genie_spaces_and_dashboards) (Current Active Branch)
+## [v30_duckdb_federation_and_connectors](#v30_duckdb_federation_and_connectors) (Current Active Branch)
+*   **Release Focus**: Phase 3 — DuckDB Federated Compute Engine, Multi-Cloud Connector Registry, and Distributed Worker Queue.
+*   **Multi-Cloud Connector Registry (`backend/connectors.py`, `backend/app.py`)**: Added `ConnectorRegistry` supporting `sqlite`, `databricks`, `postgresql`, `snowflake`, and `bigquery`, exposed via `GET/POST /api/config/connectors`.
+*   **Federated Compute Engine (`backend/federated_engine.py`)**: Added `FederatedComputeEngine` using DuckDB (with automatic SQLite in-memory relational fallback) for cross-DB SQL joins, `GROUP BY`, and aggregations.
+*   **Distributed Worker Queue (`backend/worker.py`, `backend/app.py`)**: Added `DistributedTaskQueue` and async job endpoints `POST /api/jobs/deep-analysis` and `GET /api/jobs/{job_id}`.
+*   **Verification**: 89 unit tests passed (including `tests/test_phase3_federation_connectors.py` and all `test_federated_*` tests).
+
+## [v29_genie_spaces_and_dashboards](#v29_genie_spaces_and_dashboards)
 *   **Release Focus**: Phase 2 — Scoped Genie Spaces & Lakeview Multi-Widget Dashboards.
 *   **Scoped Genie Spaces (`backend/spaces.py`, `backend/agent.py`, `backend/app.py`, `frontend/`)**: Added `GenieSpaceManager` (`spaces.db`) with pre-seeded domain workspaces (`All Domains`, `Clinical Operations`, `Pharmacy & Safety`), `GET/POST/DELETE /api/spaces`, `space_id` schema scoping, and `#genie-space-select` header dropdown.
 *   **Lakeview Multi-Widget Dashboards (`backend/dashboards.py`, `backend/app.py`, `frontend/`)**: Added `DashboardManager` (`dashboards.db`), `/api/dashboards*` CRUD + refresh endpoints, **Pin to Dashboard** button on chat result cards, and the **Lakeview Dashboards** modal (`#dashboards-overlay`).

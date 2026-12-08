@@ -141,3 +141,6 @@ Implemented in [backend/app.py](backend/app.py), the backend exposes APIs catego
 | `GET /api/config/lineage-graph` | Administrators | Returns Unity Catalog-style Table → Column (Sensitivity Tags) → Metric → KPI Monitor lineage graph. | No |
 | `GET/POST/DELETE /api/spaces` | Authenticated / Admin | Lists, creates, or deletes scoped Genie domain workspaces (`space_id`). | No |
 | `GET/POST/DELETE /api/dashboards` | Authenticated Users | Manages Lakeview-style multi-widget dashboards, pinned widgets, and live SQL refresh. | No |
+| `GET/POST /api/config/connectors` | Administrators | Lists and registers multi-cloud lakehouse connectors (`sqlite`, `databricks`, `postgresql`, `snowflake`, `bigquery`). | No |
+| `POST /api/jobs/deep-analysis` | Authenticated Users | Submits an async Deep Analysis job to `DistributedTaskQueue` and returns `job_id`. | **Yes** |
+| `GET /api/jobs/{job_id}` | Authenticated Users | Polls status and result of an async Deep Analysis worker job. | No |

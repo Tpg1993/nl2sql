@@ -368,11 +368,17 @@ try:
     from .governance_daemon import AuditVerificationDaemon, KPIMonitorService
     from .spaces import GenieSpaceManager
     from .dashboards import DashboardManager
+    from .connectors import ConnectorRegistry
+    from .federated_engine import FederatedComputeEngine
+    from .worker import DistributedTaskQueue
     audit_ledger = AuditLedger()
     audit_daemon = AuditVerificationDaemon(audit_ledger)
     kpi_service = KPIMonitorService()
     space_manager = GenieSpaceManager()
     dashboard_manager = DashboardManager()
+    connector_registry = ConnectorRegistry()
+    federated_compute = FederatedComputeEngine()
+    task_queue = DistributedTaskQueue()
 except Exception as e:
     print(f"Error initializing audit ledger: {e}")
     audit_ledger = None
@@ -380,6 +386,9 @@ except Exception as e:
     kpi_service = None
     space_manager = None
     dashboard_manager = None
+    connector_registry = None
+    federated_compute = None
+    task_queue = None
 
 
 class QueryRequest(BaseModel):
@@ -1915,3 +1924,61 @@ def delete_dashboard_widget(dashboard_id: int, widget_id: int, current_user: dic
     if not dashboard_manager:
         raise HTTPException(status_code=500, detail="Dashboard manager not initialized.")
     return {"deleted": dashboard_manager.delete_widget(dashboard_id, widget_id)}
+
+
+# ===== Phase 3: Multi-Cloud Connectors, Federated Compute & Async Worker Jobs =====
+
+class ConnectorRegisterPayload(BaseModel):
+    name: str
+    conn_type: str
+    uri: str
+    metadata: dict = {}
+
+
+@app.get("/api/config/connectors")
+def list_connectors(current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not connector_registry:
+        raise HTTPException(status_code=500, detail="Connector registry not initialized.")
+    return {
+        "connectors": connector_registry.list_connectors(),
+        "supported_types": connector_registry.get_supported_types(),
+        "federated_compute_engine": federated_compute.engine_name if federated_compute else "unknown",
+    }
+
+
+@app.post("/api/config/connectors")
+def register_connector(payload: ConnectorRegisterPayload, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not connector_registry:
+        raise HTTPException(status_code=500, detail="Connector registry not initialized.")
+    try:
+        return connector_registry.register(payload.name, payload.conn_type, payload.uri, payload.metadata)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.post("/api/jobs/deep-analysis")
+def submit_deep_analysis_job(query_req: QueryRequest, current_user: dict = Depends(get_current_user)):
+    if not task_queue or not agent:
+        raise HTTPException(status_code=500, detail="Task queue or agent not initialized.")
+    job = task_queue.submit(
+        "deep_analysis",
+        agent.run_deep_research,
+        query_req.question,
+        user_context=current_user,
+        thread_id=query_req.thread_id,
+    )
+    return {"job_id": job["job_id"], "status": job["status"]}
+
+
+@app.get("/api/jobs/{job_id}")
+def get_job_status(job_id: str, current_user: dict = Depends(get_current_user)):
+    if not task_queue:
+        raise HTTPException(status_code=500, detail="Task queue not initialized.")
+    job = task_queue.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    return job
