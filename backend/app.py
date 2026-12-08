@@ -371,6 +371,7 @@ try:
     from .connectors import ConnectorRegistry
     from .federated_engine import FederatedComputeEngine
     from .worker import DistributedTaskQueue
+    from .llm_gateway import ModelGateway
     audit_ledger = AuditLedger()
     audit_daemon = AuditVerificationDaemon(audit_ledger)
     kpi_service = KPIMonitorService()
@@ -379,6 +380,7 @@ try:
     connector_registry = ConnectorRegistry()
     federated_compute = FederatedComputeEngine()
     task_queue = DistributedTaskQueue()
+    model_gateway = ModelGateway()
 except Exception as e:
     print(f"Error initializing audit ledger: {e}")
     audit_ledger = None
@@ -389,6 +391,7 @@ except Exception as e:
     connector_registry = None
     federated_compute = None
     task_queue = None
+    model_gateway = None
 
 
 class QueryRequest(BaseModel):
@@ -1982,3 +1985,13 @@ def get_job_status(job_id: str, current_user: dict = Depends(get_current_user)):
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
     return job
+
+
+@app.get("/api/config/ai-gateway")
+def get_ai_gateway_telemetry(current_user: dict = Depends(get_current_user)):
+    """Returns Mosaic AI-style multi-provider gateway status, failover events, and per-tenant token/cost telemetry."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Access denied: Admin only.")
+    if not model_gateway:
+        raise HTTPException(status_code=500, detail="Model gateway not initialized.")
+    return model_gateway.get_telemetry()

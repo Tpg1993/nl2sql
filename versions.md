@@ -4,7 +4,14 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v30_duckdb_federation_and_connectors](#v30_duckdb_federation_and_connectors) (Current Active Branch)
+## [v31_mosaic_gateway_and_hybrid_rag](#v31_mosaic_gateway_and_hybrid_rag) (Current Active Branch)
+*   **Release Focus**: Phase 4 — Mosaic AI Gateway, Hybrid Vector Search (RRF), and Live Eval Trends.
+*   **Hybrid Vector Search (`backend/vector_store.py`, `backend/metadata_rag.py`)**: Added `PersistentVectorStore.reciprocal_rank_fusion()` and `MetadataRAG.retrieve_tables_hybrid()` combining lexical TF-IDF/BM25 and dense vector rankings.
+*   **Multi-Provider AI Gateway (`backend/llm_gateway.py`, `backend/app.py`)**: Added `ModelGateway` with provider chain failover (`sarvam` → `openai` → `gemini` → `anthropic` → `ollama` → `mock`), per-tenant token/cost telemetry, and `GET /api/config/ai-gateway`.
+*   **Live Eval Trends (`backend/benchmarks.py`)**: Added `GenieBenchmarkRunner.get_eval_trends()` tracking historical benchmark accuracy across runs.
+*   **Verification**: 92 unit tests passed (including `tests/test_phase4_mosaic_hybrid_rag.py`).
+
+## [v30_duckdb_federation_and_connectors](#v30_duckdb_federation_and_connectors)
 *   **Release Focus**: Phase 3 — DuckDB Federated Compute Engine, Multi-Cloud Connector Registry, and Distributed Worker Queue.
 *   **Multi-Cloud Connector Registry (`backend/connectors.py`, `backend/app.py`)**: Added `ConnectorRegistry` supporting `sqlite`, `databricks`, `postgresql`, `snowflake`, and `bigquery`, exposed via `GET/POST /api/config/connectors`.
 *   **Federated Compute Engine (`backend/federated_engine.py`)**: Added `FederatedComputeEngine` using DuckDB (with automatic SQLite in-memory relational fallback) for cross-DB SQL joins, `GROUP BY`, and aggregations.

@@ -346,3 +346,20 @@ class MetadataRAG:
                     break
                     
         return retrieved
+
+    def retrieve_tables_hybrid(self, question: str, top_k: int = 3) -> List[str]:
+        """Combines lexical TF-IDF ranking and dense vector ranking via Reciprocal Rank Fusion (RRF)."""
+        from .vector_store import PersistentVectorStore
+
+        # Lexical TF-IDF ranking
+        q_tokens = self._tokenize(question)
+        lexical_scores = {}
+        for table, doc in self.index["docs"].items():
+            overlap = sum(doc["tf"].get(t, 0) * self.index["idf"].get(t, 1.0) for t in q_tokens)
+            lexical_scores[table] = overlap
+        bm25_ranked = [t for t, _ in sorted(lexical_scores.items(), key=lambda x: x[1], reverse=True)]
+
+        # Vector ranking (or ontology-boosted ranking when embeddings inactive)
+        vector_ranked = self.retrieve_tables(question, top_k=len(self.index["docs"]))
+        fused = PersistentVectorStore.reciprocal_rank_fusion(bm25_ranked, vector_ranked)
+        return [item["item"] for item in fused[:top_k]]

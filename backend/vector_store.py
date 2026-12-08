@@ -147,3 +147,20 @@ class PersistentVectorStore:
             row = conn.execute("SELECT COUNT(*) FROM vector_entries").fetchone()
         conn.close()
         return int(row[0]) if row else 0
+
+    @staticmethod
+    def reciprocal_rank_fusion(
+        bm25_ranked: List[str],
+        vector_ranked: List[str],
+        k: int = 60,
+    ) -> List[Dict[str, Any]]:
+        """Combines lexical (BM25/TF-IDF) and dense vector rankings via Reciprocal Rank Fusion (RRF)."""
+        rrf_scores: Dict[str, float] = {}
+        for rank, item in enumerate(bm25_ranked, start=1):
+            rrf_scores[item] = rrf_scores.get(item, 0.0) + 1.0 / (k + rank)
+        for rank, item in enumerate(vector_ranked, start=1):
+            rrf_scores[item] = rrf_scores.get(item, 0.0) + 1.0 / (k + rank)
+
+        fused = [{"item": item, "rrf_score": round(score, 6)} for item, score in rrf_scores.items()]
+        fused.sort(key=lambda x: x["rrf_score"], reverse=True)
+        return fused

@@ -99,6 +99,17 @@ class GenieBenchmarkRunner:
             for r in rows
         ]
 
+    def get_eval_trends(self, limit: int = 10) -> Dict[str, Any]:
+        history = self.get_history(limit=limit)
+        if not history:
+            return {"runs": 0, "avg_accuracy_pct": 0.0, "latest_accuracy_pct": 0.0}
+        avg_acc = round(sum(h["accuracy_pct"] for h in history) / len(history), 1)
+        return {
+            "runs": len(history),
+            "avg_accuracy_pct": avg_acc,
+            "latest_accuracy_pct": history[0]["accuracy_pct"],
+        }
+
     def run_benchmarks(self, run_live_llm: bool = False) -> Dict[str, Any]:
         results: List[Dict[str, Any]] = []
         passed_count = 0

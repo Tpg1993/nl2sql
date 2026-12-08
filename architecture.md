@@ -144,3 +144,4 @@ Implemented in [backend/app.py](backend/app.py), the backend exposes APIs catego
 | `GET/POST /api/config/connectors` | Administrators | Lists and registers multi-cloud lakehouse connectors (`sqlite`, `databricks`, `postgresql`, `snowflake`, `bigquery`). | No |
 | `POST /api/jobs/deep-analysis` | Authenticated Users | Submits an async Deep Analysis job to `DistributedTaskQueue` and returns `job_id`. | **Yes** |
 | `GET /api/jobs/{job_id}` | Authenticated Users | Polls status and result of an async Deep Analysis worker job. | No |
+| `GET /api/config/ai-gateway` | Administrators | Returns Mosaic AI-style multi-provider gateway status, failover events, and per-tenant token/cost telemetry. | No |
