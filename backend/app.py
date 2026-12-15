@@ -1072,7 +1072,15 @@ def run_query(request: Request, query_req: QueryRequest, current_user: dict = De
 
     start_time = time.perf_counter()
 
-    tenant_id = current_user.get("attributes", {}).get("tenant_id")
+    tenant_id = current_user.get("attributes", {}).get("tenant_id", "default")
+
+    if model_gateway:
+        quota = model_gateway.check_quota(tenant_id)
+        if not quota["allowed"]:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Daily token quota exceeded for tenant '{tenant_id}' ({quota['used']}/{quota['limit']} tokens).",
+            )
 
     # 1. Attempt to serve from Cache (skip cache for deep_research mode)
     if cache_manager and not query_req.deep_research:
@@ -1760,6 +1768,38 @@ def get_sso_config():
     """Returns enterprise OIDC/SSO configuration status."""
     from .auth import get_sso_status
     return get_sso_status()
+
+
+@app.get("/api/health")
+def health_liveness():
+    """Kubernetes/Docker liveness probe."""
+    return {"status": "ok", "version": "1.0.0"}
+
+
+@app.get("/api/ready")
+def health_readiness():
+    """Kubernetes/Docker readiness probe verifying DB pool, cache, and audit ledger."""
+    db_ok = False
+    if agent and agent.engine:
+        try:
+            from sqlalchemy import text
+            with agent.engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            db_ok = True
+        except Exception:
+            db_ok = False
+
+    audit_ok = True
+    if audit_ledger:
+        try:
+            audit_ok, _ = audit_ledger.verify_ledger_integrity()
+        except Exception:
+            audit_ok = False
+
+    ready = db_ok and audit_ok
+    if not ready:
+        raise HTTPException(status_code=503, detail={"status": "degraded", "db_ok": db_ok, "audit_ok": audit_ok})
+    return {"status": "ready", "db_ok": db_ok, "cache_ok": cache_manager is not None, "audit_ok": audit_ok}
 
 
 @app.get("/api/config/scheduler-status")

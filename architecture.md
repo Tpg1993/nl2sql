@@ -147,3 +147,5 @@ Implemented in [backend/app.py](backend/app.py), the backend exposes APIs catego
 | `GET /api/config/ai-gateway` | Administrators | Returns Mosaic AI-style multi-provider gateway status, failover events, and per-tenant token/cost telemetry. | No |
 | `GET /api/config/schema-drift` | Administrators | Diffs live DB tables/columns against `semantic_layer.yaml` to detect breaking schema drift. | No |
 | `GET /api/config/data-quality` | Administrators | Profiles row counts and NULL-rate alerts across semantic layer tables. | No |
+| `GET /api/health` | Public | Kubernetes/Docker liveness probe (`{"status": "ok"}`). | No |
+| `GET /api/ready` | Public | Readiness probe verifying DB connectivity, cache, and Audit Ledger integrity. | No |

@@ -81,6 +81,16 @@ class ModelGateway:
         rec["estimated_cost_usd"] = round(rec["estimated_cost_usd"] + (total_tokens / 1000.0) * rate, 6)
         rec["providers"][provider] = rec["providers"].get(provider, 0) + 1
 
+    def check_quota(self, tenant_id: str, daily_limit: Optional[int] = None) -> Dict[str, Any]:
+        """Checks whether a tenant is within its daily token quota (0 = unlimited)."""
+        limit = daily_limit if daily_limit is not None else int(os.environ.get("TENANT_DAILY_TOKEN_QUOTA", "0"))
+        t_id = tenant_id or "default"
+        used = self.usage_by_tenant.get(t_id, {}).get("total_tokens", 0)
+        if limit <= 0:
+            return {"allowed": True, "tenant_id": t_id, "used": used, "limit": 0, "remaining": -1}
+        remaining = max(0, limit - used)
+        return {"allowed": used < limit, "tenant_id": t_id, "used": used, "limit": limit, "remaining": remaining}
+
     def get_telemetry(self) -> Dict[str, Any]:
         return {
             "providers": self.get_available_providers(),

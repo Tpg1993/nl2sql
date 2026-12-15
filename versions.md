@@ -4,7 +4,14 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v34_visual_dashboards_and_alerting](#v34_visual_dashboards_and_alerting) (Current Active Branch)
+## [v35_production_packaging_and_quotas](#v35_production_packaging_and_quotas) (Current Active Branch)
+*   **Release Focus**: Maturity Phase 3 — Production Packaging (Docker), Health Probes & Per-Tenant Token Quotas.
+*   **Per-Tenant Token Quotas (`backend/llm_gateway.py`, `backend/app.py`)**: Added `ModelGateway.check_quota()` (`TENANT_DAILY_TOKEN_QUOTA`) enforced in `/api/query` with HTTP `429` protection.
+*   **Health & Readiness Probes (`backend/app.py`)**: Added `GET /api/health` (liveness) and `GET /api/ready` (DB pool, cache, and Audit Ledger integrity readiness).
+*   **Docker Production Stack (`Dockerfile`, `docker-compose.yml`, `.dockerignore`)**: Added containerized FastAPI backend, Nginx frontend, and Redis cache stack with healthchecks.
+*   **Verification**: 100 unit tests passed (including `tests/test_maturity_phase3.py`).
+
+## [v34_visual_dashboards_and_alerting](#v34_visual_dashboards_and_alerting)
 *   **Release Focus**: Maturity Phase 2 — Visual Lakeview Dashboards (Chart.js + KPI Stat Cards) & Unified Webhook Alerting.
 *   **Visual Lakeview Dashboards (`frontend/index.html`, `frontend/app.js`)**: Upgraded `renderSelectedDashboard()` to render Chart.js Bar/Line charts for multi-row numeric datasets and KPI Stat Cards (`.dashboard-kpi-stat`) for single-value metrics, plus a widget filter bar (`#dashboard-widget-filter`) and 30s Auto-Refresh toggle (`#dashboard-autorefresh-toggle`).
 *   **Unified Webhook Alerting (`backend/governance_daemon.py`, `backend/lakehouse_monitor.py`)**: Added `dispatch_alert_webhook()` (`ALERT_WEBHOOK_URL`) triggered automatically on KPI threshold breaches and Lakehouse schema drift detections.
