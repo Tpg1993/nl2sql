@@ -762,6 +762,10 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         WebDriverWait(driver, 5).until(
             EC.visibility_of_element_located((By.ID, "settings-overlay"))
         )
+        # Wait for initial async /api/config load to finish before importing
+        WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.CLASS_NAME, "entity-card"))
+        )
         self.log("-> SUCCESS: Opened Semantic Configurator drawer.")
         
         # 2. Write a temporary config JSON file for testing import
@@ -1212,9 +1216,9 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
             EC.visibility_of_element_located((By.ID, "settings-overlay"))
         )
         
-        # 2. Click the new "GitOps PR Sync" tab button
+        # 2. Click the new "GitOps PR Sync" tab button (scroll into view in case tab bar overflows)
         gitops_tab_btn = driver.find_element(By.XPATH, "//button[@data-tab='tab-gitops']")
-        gitops_tab_btn.click()
+        driver.execute_script("arguments[0].scrollIntoView({block: 'nearest', inline: 'center'}); arguments[0].click();", gitops_tab_btn)
         time.sleep(1.5) # Wait for active branch and target dropdown to load
         
         # 3. Assert active branch input is loaded and populated

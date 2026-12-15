@@ -3242,7 +3242,8 @@ function renderQueryChart() {
 // EXPORT TABLE DATA TO CSV
 // =====================================================================
 function triggerCSVDownload(btn) {
-    const table = btn.parentElement.querySelector("table");
+    const container = btn.closest(".result-table-wrapper") || btn.closest(".bubble") || btn.parentElement;
+    const table = container ? container.querySelector("table") : null;
     if (!table) return;
     
     const rows = Array.from(table.querySelectorAll("tr"));
