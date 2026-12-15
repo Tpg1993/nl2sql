@@ -4,7 +4,13 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v35_production_packaging_and_quotas](#v35_production_packaging_and_quotas) (Current Active Branch)
+## [v36_k8s_helm_and_terraform](#v36_k8s_helm_and_terraform) (Current Active Branch)
+*   **Release Focus**: Release Phase 1 — Kubernetes Helm Chart & Terraform Infrastructure-as-Code.
+*   **Helm Chart (`deploy/helm/nl2sql/`)**: Added `Chart.yaml`, `values.yaml`, backend/frontend Deployments (wired to `/api/health` and `/api/ready` probes), ClusterIP Services, HorizontalPodAutoscaler (`hpa.yaml`), and Ingress (`ingress.yaml`).
+*   **Terraform IaC (`deploy/terraform/`)**: Added `main.tf`, `variables.tf`, and `outputs.tf` for namespace provisioning, Kubernetes Secret bindings (`JWT_SECRET_KEY`, `OIDC_ISSUER`, `ALERT_WEBHOOK_URL`), and Helm release deployment.
+*   **Verification**: 102 unit tests passed (including `tests/test_release_phase1_infra.py`).
+
+## [v35_production_packaging_and_quotas](#v35_production_packaging_and_quotas)
 *   **Release Focus**: Maturity Phase 3 — Production Packaging (Docker), Health Probes & Per-Tenant Token Quotas.
 *   **Per-Tenant Token Quotas (`backend/llm_gateway.py`, `backend/app.py`)**: Added `ModelGateway.check_quota()` (`TENANT_DAILY_TOKEN_QUOTA`) enforced in `/api/query` with HTTP `429` protection.
 *   **Health & Readiness Probes (`backend/app.py`)**: Added `GET /api/health` (liveness) and `GET /api/ready` (DB pool, cache, and Audit Ledger integrity readiness).

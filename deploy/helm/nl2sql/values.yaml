@@ -1,0 +1,43 @@
+backend:
+  replicaCount: 2
+  image:
+    repository: nl2sql-backend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  port: 8000
+  probes:
+    livenessPath: /api/health
+    readinessPath: /api/ready
+  env:
+    REDIS_URL: "redis://nl2sql-redis:6379/0"
+    TENANT_DAILY_TOKEN_QUOTA: "100000"
+    VECTOR_STORE_BACKEND: "sqlite"
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: nginx
+    tag: "alpine"
+  port: 80
+
+redis:
+  enabled: true
+  image: "redis:7-alpine"
+  port: 6379
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 75
+
+ingress:
+  enabled: true
+  host: nl2sql.example.com

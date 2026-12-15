@@ -1,0 +1,6 @@
+apiVersion: v2
+name: nl2sql
+description: Enterprise Agentic NL2SQL & Genie Data Intelligence Platform
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
