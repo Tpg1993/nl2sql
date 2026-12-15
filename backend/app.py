@@ -3,6 +3,7 @@ import os
 import time
 import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI, HTTPException, Depends, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -329,10 +330,22 @@ async def lifespan(app_instance: FastAPI):
         kpi_service.stop()
 
 
+def _load_app_version() -> str:
+    """Reads the canonical semantic version from the repository VERSION file."""
+    version_path = Path(__file__).resolve().parent.parent / "VERSION"
+    if version_path.exists():
+        text = version_path.read_text(encoding="utf-8").strip()
+        if text:
+            return text
+    return "1.0.0"
+
+
+APP_VERSION = _load_app_version()
+
 app = FastAPI(
     title="EHR SQL Agent API",
     description="API server for natural language querying of EHR data using LangGraph and LangChain.",
-    version="1.0.0",
+    version=APP_VERSION,
     lifespan=lifespan,
 )
 
@@ -1775,7 +1788,28 @@ def get_sso_config():
 @app.get("/api/health")
 def health_liveness():
     """Kubernetes/Docker liveness probe."""
-    return {"status": "ok", "version": "1.0.0"}
+    return {"status": "ok", "version": APP_VERSION}
+
+
+@app.get("/api/version")
+def get_platform_version():
+    """Returns canonical platform version and enabled enterprise v1.0.0 capabilities."""
+    return {
+        "version": APP_VERSION,
+        "release": f"v{APP_VERSION}",
+        "capabilities": [
+            "ontology_layer",
+            "genie_spaces",
+            "sql_abac_pushdown",
+            "oidc_sso",
+            "federated_duckdb",
+            "mosaic_ai_gateway",
+            "hybrid_rag_rrf",
+            "lakehouse_monitoring",
+            "visual_dashboards_ws",
+            "k8s_helm_terraform",
+        ],
+    }
 
 
 @app.get("/api/ready")

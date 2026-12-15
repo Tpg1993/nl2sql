@@ -1,9 +1,9 @@
-# EHR Natural Language to SQL (NL2SQL) Agent
+# Enterprise EHR NL2SQL & Genie Data Intelligence Platform (`v1.0.0`)
 
-An agentic AI application that translates plain English questions into SQL queries, executes them against an Electronic Health Records (EHR) database, and renders the results dynamically. Powered by **LangGraph**, **LangChain**, **FastAPI**, and **Sarvam AI / OpenAI**.
+An enterprise agentic AI data intelligence platform that translates plain English questions into governed SQL queries, executes them across local and federated engines, and renders interactive Lakeview dashboards and executive briefs. Powered by **LangGraph**, **LangChain**, **FastAPI**, **DuckDB**, and the **Mosaic-style Multi-Provider AI Gateway**.
 
 > [!NOTE]
-> For a detailed log of feature focus, database engines, and configurations across the development branches (v1, v2, and v3), please refer to [versions.md](versions.md).
+> See [CHANGELOG.md](CHANGELOG.md) for the `v1.0.0` GA release summary, [versions.md](versions.md) for the full branch-by-branch history, [architecture.md](architecture.md) for system internals, and [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) for production deployment readiness.
 
 
 ## Features

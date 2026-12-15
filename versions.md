@@ -4,7 +4,13 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v37_collaborative_dashboards_ws](#v37_collaborative_dashboards_ws) (Current Active Branch)
+## [v38_release_v1_consolidation](#v38_release_v1_consolidation) (Current Active Branch)
+*   **Release Focus**: Release Phase 3 — `v1.0.0` GA Release Consolidation, Versioned Capabilities API, Changelog & Production Checklist.
+*   **Canonical Versioning (`VERSION`, `backend/app.py`)**: Added root `VERSION` (`1.0.0`) aligned with `deploy/helm/nl2sql/Chart.yaml`, wired `APP_VERSION` into FastAPI app metadata and `GET /api/health`, and added `GET /api/version` returning the platform version and enabled v1.0.0 enterprise capabilities.
+*   **Release Documentation (`CHANGELOG.md`, `docs/RELEASE_CHECKLIST.md`, `README.md`)**: Added `v1.0.0` GA Changelog, production readiness runbook, and updated top-level `README.md`.
+*   **Verification**: Consolidated unit & API test suite (`tests/test_release_phase3_v1.py`) verifying version alignment, `/api/version`, `/api/health`, `/api/ready`, and release documentation.
+
+## [v37_collaborative_dashboards_ws](#v37_collaborative_dashboards_ws)
 *   **Release Focus**: Release Phase 2 — Real-Time Collaborative Dashboards (WebSockets) & Sharing.
 *   **WebSocket Broadcast Hub (`backend/ws_hub.py`, `backend/app.py`)**: Added `DashboardWSHub` and `@app.websocket("/ws/dashboards/{dashboard_id}")` broadcasting live `widget_added`, `widget_removed`, `dashboard_refreshed`, and `visibility_changed` events to all active viewers.
 *   **Dashboard Visibility & Sharing (`backend/dashboards.py`, `frontend/`)**: Added `visibility` (`private` | `shared` | `public`) via `PATCH /api/dashboards/{id}/visibility`, **Share** link copy button (`#share-dashboard-btn`), and live WebSocket auto-sync (`#dashboard-ws-status`) in `#dashboards-overlay`.
