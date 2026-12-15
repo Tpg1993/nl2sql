@@ -88,8 +88,10 @@ class EHRQueryAgent:
     summarizes the output into a plain English conversational response.
     """
 
-    def __init__(self, db_uri: str = None, cache_manager: Any = None) -> None:
+    def __init__(self, db_uri: str = None, cache_manager: Any = None, model_gateway: Any = None) -> None:
         self.cache_manager = cache_manager
+        from .llm_gateway import ModelGateway
+        self.model_gateway = model_gateway or ModelGateway()
         # Resolve DB path dynamically if not provided
         if db_uri is None:
             databricks_host = os.environ.get("DATABRICKS_HOST")
@@ -349,8 +351,8 @@ class EHRQueryAgent:
         start_time = time.perf_counter()
         user_question = self._get_latest_user_question(state)
         
-        # Call Metadata RAG to get relevant tables
-        retrieved_tables = self.metadata_rag.retrieve_tables(user_question, top_k=3)
+        # Call Metadata RAG (RRF Hybrid Search: Lexical + Vector + Ontology)
+        retrieved_tables = self.metadata_rag.retrieve_tables_hybrid(user_question, top_k=3)
         user_ctx = state.get("user_context") or {}
         allowed_tables = user_ctx.get("space_allowed_tables")
         if allowed_tables:
@@ -1498,6 +1500,14 @@ class EHRQueryAgent:
             sql_query=sql_query,
             retrieved_tables=retrieved_tables,
         )
+
+        # Record live token/cost telemetry on ModelGateway
+        if getattr(self, "model_gateway", None):
+            t_id = (user_context or {}).get("attributes", {}).get("tenant_id", "default")
+            model_str = str(getattr(self.llm, "model_name", getattr(self.llm, "model", "mock"))).lower()
+            provider = "sarvam" if "sarvam" in model_str else ("openai" if "gpt" in model_str else "mock")
+            used_tokens = (token_usage or {}).get("total", 150)
+            self.model_gateway.record_usage(t_id, provider, used_tokens)
 
         return {
             "query": sql_query,

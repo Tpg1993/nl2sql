@@ -2204,5 +2204,47 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         self._test_has_failed = False
         self.logout()
 
+    def test_32_maturity_phase1_ai_ops_and_connectors(self):
+        self.log("[Test 32] Testing Admin AI Ops & Multi-Cloud Connectors tab...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        driver.find_element(By.ID, "settings-toggle-btn").click()
+        WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".settings-tab-btn[data-tab='tab-ai-ops']"))
+        ).click()
+
+        tel_panel = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "ai-gateway-telemetry-panel"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "Provider Chain" in tel_panel.text
+        )
+
+        # Register a new connector via UI
+        driver.find_element(By.ID, "connector-name-input").send_keys("selenium_pg_warehouse")
+        driver.find_element(By.ID, "connector-uri-input").send_keys("postgresql://user:pass@localhost:5432/ehr")
+        driver.find_element(By.ID, "register-connector-btn").click()
+
+        conn_panel = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "connectors-list-panel"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "selenium_pg_warehouse" in conn_panel.text
+        )
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "34_AI_Ops_and_Connectors_UI.png"))
+        self.log("-> SUCCESS: AI Ops & Multi-Cloud Connectors UI verified.")
+
+        driver.find_element(By.ID, "close-settings-btn").click()
+        self._test_has_failed = False
+        self.logout()
+
 if __name__ == "__main__":
     unittest.main()

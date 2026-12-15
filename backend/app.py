@@ -381,6 +381,8 @@ try:
     federated_compute = FederatedComputeEngine()
     task_queue = DistributedTaskQueue()
     model_gateway = ModelGateway()
+    if agent:
+        agent.model_gateway = model_gateway
 except Exception as e:
     print(f"Error initializing audit ledger: {e}")
     audit_ledger = None

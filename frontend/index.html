@@ -259,6 +259,7 @@
                     <button class="settings-tab-btn" data-tab="tab-benchmarks">Benchmarks</button>
                     <button class="settings-tab-btn" data-tab="tab-intelligence">Intelligence</button>
                     <button class="settings-tab-btn" data-tab="tab-kpi-monitors">KPI Monitors</button>
+                    <button class="settings-tab-btn" data-tab="tab-ai-ops">AI Ops</button>
                 </div>
                 
                 <div class="settings-content-container">
@@ -480,6 +481,32 @@
                             </div>
                         </div>
                         <div id="kpi-monitors-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+                    </div>
+
+                    <!-- AI Ops & Multi-Cloud Connectors Tab -->
+                    <div class="settings-tab-content" id="tab-ai-ops">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                            <h3>Mosaic AI Gateway &amp; Multi-Cloud Connectors</h3>
+                            <button class="action-btn" id="refresh-ai-ops-btn" style="background: rgba(139,92,246,0.2); border-color: rgba(139,92,246,0.4); color: #c4b5fd;">
+                                <i class="fa-solid fa-rotate"></i> Refresh Telemetry
+                            </button>
+                        </div>
+                        <div id="ai-gateway-telemetry-panel" style="margin-bottom:14px; padding:10px; border-radius:8px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); font-size:0.8rem;"></div>
+
+                        <h4 style="font-size:0.85rem; margin-bottom:8px; color:#93c5fd;">Multi-Cloud Lakehouse Connectors</h4>
+                        <div style="display:grid; grid-template-columns: 1fr 1fr 1fr auto; gap:8px; margin-bottom:10px;">
+                            <input type="text" id="connector-name-input" class="form-input" placeholder="Connector Name (e.g. prod_pg)" />
+                            <select id="connector-type-select" class="form-select">
+                                <option value="postgresql">PostgreSQL</option>
+                                <option value="snowflake">Snowflake</option>
+                                <option value="bigquery">BigQuery</option>
+                                <option value="databricks">Databricks</option>
+                                <option value="sqlite">SQLite</option>
+                            </select>
+                            <input type="text" id="connector-uri-input" class="form-input" placeholder="Connection URI..." />
+                            <button class="action-btn" id="register-connector-btn">+ Register</button>
+                        </div>
+                        <div id="connectors-list-panel" style="display:flex; flex-direction:column; gap:8px;"></div>
                     </div>
                 </div>
             </div>

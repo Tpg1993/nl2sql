@@ -346,6 +346,20 @@ window.addEventListener("DOMContentLoaded", () => {
         driftBtn.addEventListener("click", checkLakehouseDriftUI);
     }
 
+    // AI Ops & Multi-Cloud Connectors tab
+    const aiOpsTabBtn = document.querySelector(".settings-tab-btn[data-tab='tab-ai-ops']");
+    if (aiOpsTabBtn) {
+        aiOpsTabBtn.addEventListener("click", loadAIOpsUI);
+    }
+    const refreshAiOpsBtn = document.getElementById("refresh-ai-ops-btn");
+    if (refreshAiOpsBtn) {
+        refreshAiOpsBtn.addEventListener("click", loadAIOpsUI);
+    }
+    const regConnBtn = document.getElementById("register-connector-btn");
+    if (regConnBtn) {
+        regConnBtn.addEventListener("click", registerConnectorUI);
+    }
+
     // Genie Spaces & Lakeview Dashboards
     const spaceSelect = document.getElementById("genie-space-select");
     if (spaceSelect) {
@@ -3976,5 +3990,78 @@ async function checkLakehouseDriftUI() {
         `;
     } catch (err) {
         panel.innerHTML = `<span style="color:#f87171;">Monitoring check failed: ${err.message}</span>`;
+    }
+}
+
+
+async function loadAIOpsUI() {
+    const telPanel = document.getElementById("ai-gateway-telemetry-panel");
+    const connPanel = document.getElementById("connectors-list-panel");
+    if (!telPanel || !connPanel) return;
+
+    telPanel.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Loading AI Gateway telemetry...`;
+    connPanel.innerHTML = "";
+    try {
+        const [gwRes, connRes] = await Promise.all([
+            fetch(`${API_BASE}/config/ai-gateway`, { headers: getAuthHeaders() }),
+            fetch(`${API_BASE}/config/connectors`, { headers: getAuthHeaders() })
+        ]);
+        if (!gwRes.ok || !connRes.ok) throw new Error("Failed to load AI Ops data");
+        const gw = await gwRes.json();
+        const connData = await connRes.json();
+
+        const providersHtml = (gw.providers || []).map(p => `
+            <span style="padding:3px 8px; border-radius:6px; font-size:0.72rem; background:${p.configured ? 'rgba(16,185,129,0.15)' : 'rgba(255,255,255,0.05)'}; border:1px solid ${p.configured ? 'rgba(16,185,129,0.35)' : 'rgba(255,255,255,0.1)'}; color:${p.configured ? '#4ade80' : '#94a3b8'};">
+                ${p.provider} (${p.configured ? 'ready' : 'unconfigured'})
+            </span>
+        `).join(" ");
+
+        const tenants = Object.entries(gw.usage_by_tenant || {});
+        const tenantHtml = tenants.length > 0
+            ? tenants.map(([tid, u]) => `<div style="font-size:0.74rem; color:var(--text-secondary);">Tenant <strong>${tid}</strong>: ${u.requests} reqs | ${u.total_tokens} tokens | \$${u.estimated_cost_usd}</div>`).join("")
+            : `<div style="font-size:0.74rem; color:var(--text-muted);">No tenant queries recorded in this session yet.</div>`;
+
+        telPanel.innerHTML = `
+            <div style="font-weight:600; color:#c4b5fd; margin-bottom:6px;">Provider Chain (Failovers: ${gw.failover_count || 0})</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">${providersHtml}</div>
+            <div style="font-weight:600; color:#93c5fd; margin-bottom:4px;">Per-Tenant Token &amp; Cost Telemetry</div>
+            ${tenantHtml}
+        `;
+
+        connPanel.innerHTML = (connData.connectors || []).map(c => `
+            <div class="ontology-card" style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                    <strong style="color:#93c5fd;">${c.name}</strong>
+                    <span style="margin-left:6px; font-size:0.72rem; color:#fcd34d;">[${c.type} / ${c.dialect}]</span>
+                </div>
+                <span style="font-size:0.72rem; color:${c.configured ? '#4ade80' : '#94a3b8'};">
+                    ${c.driver} (${c.driver_installed ? 'installed' : 'stub'})
+                </span>
+            </div>
+        `).join("");
+    } catch (err) {
+        telPanel.innerHTML = `<span style="color:#f87171;">Failed to load AI Ops: ${err.message}</span>`;
+    }
+}
+
+async function registerConnectorUI() {
+    const name = (document.getElementById("connector-name-input")?.value || "").trim();
+    const connType = document.getElementById("connector-type-select")?.value || "postgresql";
+    const uri = (document.getElementById("connector-uri-input")?.value || "").trim();
+    if (!name || !uri) return;
+    try {
+        const headers = getAuthHeaders();
+        headers["Content-Type"] = "application/json";
+        const res = await fetch(`${API_BASE}/config/connectors`, {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify({ name, conn_type: connType, uri })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        document.getElementById("connector-name-input").value = "";
+        document.getElementById("connector-uri-input").value = "";
+        loadAIOpsUI();
+    } catch (err) {
+        alert("Failed to register connector: " + err.message);
     }
 }

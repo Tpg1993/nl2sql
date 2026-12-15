@@ -4,7 +4,13 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v32_lakehouse_monitoring_and_drift](#v32_lakehouse_monitoring_and_drift) (Current Active Branch)
+## [v33_core_gateway_and_ui_wiring](#v33_core_gateway_and_ui_wiring) (Current Active Branch)
+*   **Release Focus**: Maturity Phase 1 — Core `ModelGateway` & Hybrid RAG Wiring + Admin AI Ops & Connectors UI.
+*   **Core Integration (`backend/agent.py`, `backend/app.py`)**: Wired `ModelGateway` into `EHRQueryAgent` to record live per-tenant token/cost telemetry on every query, and switched `retrieve_schema_node` to `MetadataRAG.retrieve_tables_hybrid()` (RRF).
+*   **Admin AI Ops & Connectors UI (`frontend/index.html`, `frontend/app.js`)**: Added `#tab-ai-ops` in the Semantic Configurator displaying provider chain status, per-tenant token/cost telemetry, and multi-cloud connector registration.
+*   **Verification**: 95 unit tests passed (including `tests/test_maturity_phase1.py`) and Selenium E2E `test_32_maturity_phase1_ai_ops_and_connectors` verified with screenshot `34_AI_Ops_and_Connectors_UI.png`.
+
+## [v32_lakehouse_monitoring_and_drift](#v32_lakehouse_monitoring_and_drift)
 *   **Release Focus**: Phase 5 — Lakehouse Monitoring, Automated Schema Drift Detection, and Data Quality Profiling.
 *   **Lakehouse Monitor (`backend/lakehouse_monitor.py`, `backend/app.py`, `frontend/`)**: Added `LakehouseMonitor.detect_schema_drift()` (diffing live DB schemas against `semantic_layer.yaml`) and `check_data_quality()` (row counts & PK NULL-rate profiling), exposed at `GET /api/config/schema-drift` and `GET /api/config/data-quality`, plus the **Schema Drift & Quality** UI panel in the KPI Monitors tab.
 *   **Verification**: 94 unit tests passed (including `tests/test_phase5_lakehouse_monitoring.py`) and Selenium E2E `test_31_phase5_lakehouse_drift_and_quality` verified with screenshot `33_Lakehouse_Drift_and_Quality.png`.
