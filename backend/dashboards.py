@@ -22,9 +22,13 @@ class DashboardManager:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
                 description TEXT,
+                visibility TEXT NOT NULL DEFAULT 'private',
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(dashboards)").fetchall()]
+        if "visibility" not in cols:
+            conn.execute("ALTER TABLE dashboards ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS dashboard_widgets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -50,7 +54,7 @@ class DashboardManager:
     def list_dashboards(self) -> List[Dict[str, Any]]:
         conn = sqlite3.connect(self.db_path)
         dash_rows = conn.execute(
-            "SELECT id, name, description, created_at FROM dashboards ORDER BY id ASC"
+            "SELECT id, name, description, visibility, created_at FROM dashboards ORDER BY id ASC"
         ).fetchall()
         dashboards = []
         for d in dash_rows:
@@ -75,11 +79,21 @@ class DashboardManager:
                 "id": d[0],
                 "name": d[1],
                 "description": d[2] or "",
-                "created_at": d[3],
+                "visibility": d[3] or "private",
+                "created_at": d[4],
                 "widgets": widgets,
             })
         conn.close()
         return dashboards
+
+    def set_visibility(self, dashboard_id: int, visibility: str) -> Dict[str, Any]:
+        if visibility not in ("private", "shared", "public"):
+            raise ValueError("Visibility must be 'private', 'shared', or 'public'.")
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE dashboards SET visibility = ? WHERE id = ?", (visibility, dashboard_id))
+        conn.commit()
+        conn.close()
+        return {"dashboard_id": dashboard_id, "visibility": visibility}
 
     def create_dashboard(self, name: str, description: str = "") -> Dict[str, Any]:
         conn = sqlite3.connect(self.db_path)

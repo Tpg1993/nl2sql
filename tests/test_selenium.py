@@ -2301,5 +2301,39 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         self._test_has_failed = False
         self.logout()
 
+    def test_34_release_phase2_collaborative_dashboards(self):
+        self.log("[Test 34] Testing Collaborative Dashboards (WebSocket Live Sync, Visibility & Share Link)...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        driver.find_element(By.ID, "open-dashboards-btn").click()
+        ws_status = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "dashboard-ws-status"))
+        )
+        WebDriverWait(driver, 10).until(
+            lambda d: "Live Sync" in ws_status.text
+        )
+
+        vis_sel = driver.find_element(By.ID, "dashboard-visibility-select")
+        vis_sel.send_keys("shared")
+        share_btn = driver.find_element(By.ID, "share-dashboard-btn")
+        share_btn.click()
+        WebDriverWait(driver, 5).until(
+            lambda d: "Copied!" in share_btn.text
+        )
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "36_Collaborative_Dashboards_WS.png"))
+        self.log("-> SUCCESS: Collaborative Dashboards WebSocket Live Sync & Share verified.")
+
+        driver.find_element(By.ID, "close-dashboards-btn").click()
+        self._test_has_failed = False
+        self.logout()
+
 if __name__ == "__main__":
     unittest.main()

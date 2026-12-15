@@ -3,7 +3,7 @@ import os
 import time
 import re
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi import FastAPI, HTTPException, Depends, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -372,6 +372,7 @@ try:
     from .federated_engine import FederatedComputeEngine
     from .worker import DistributedTaskQueue
     from .llm_gateway import ModelGateway
+    from .ws_hub import DashboardWSHub
     audit_ledger = AuditLedger()
     audit_daemon = AuditVerificationDaemon(audit_ledger)
     kpi_service = KPIMonitorService()
@@ -381,6 +382,7 @@ try:
     federated_compute = FederatedComputeEngine()
     task_queue = DistributedTaskQueue()
     model_gateway = ModelGateway()
+    ws_hub = DashboardWSHub()
     if agent:
         agent.model_gateway = model_gateway
 except Exception as e:
@@ -1942,12 +1944,12 @@ def create_dashboard(payload: DashboardCreatePayload, current_user: dict = Depen
 
 
 @app.post("/api/dashboards/{dashboard_id}/widgets")
-def add_dashboard_widget(dashboard_id: int, payload: DashboardWidgetPayload, current_user: dict = Depends(get_current_user)):
+async def add_dashboard_widget(dashboard_id: int, payload: DashboardWidgetPayload, current_user: dict = Depends(get_current_user)):
     if not dashboard_manager:
         raise HTTPException(status_code=500, detail="Dashboard manager not initialized.")
     if agent and payload.sql_query:
         agent.audit_sql_query(payload.sql_query)
-    return dashboard_manager.add_widget(
+    widget = dashboard_manager.add_widget(
         dashboard_id=dashboard_id,
         title=payload.title,
         sql_query=payload.sql_query,
@@ -1955,20 +1957,62 @@ def add_dashboard_widget(dashboard_id: int, payload: DashboardWidgetPayload, cur
         widget_type=payload.widget_type,
         last_result=payload.last_result,
     )
+    if ws_hub:
+        await ws_hub.broadcast(dashboard_id, {"event": "widget_added", "dashboard_id": dashboard_id, "widget": widget})
+    return widget
 
 
 @app.post("/api/dashboards/{dashboard_id}/refresh")
-def refresh_dashboard(dashboard_id: int, current_user: dict = Depends(get_current_user)):
+async def refresh_dashboard(dashboard_id: int, current_user: dict = Depends(get_current_user)):
     if not dashboard_manager or not agent:
         raise HTTPException(status_code=500, detail="Dashboard manager or agent not initialized.")
-    return dashboard_manager.refresh_dashboard(dashboard_id, agent.engine)
+    res = dashboard_manager.refresh_dashboard(dashboard_id, agent.engine)
+    if ws_hub:
+        await ws_hub.broadcast(dashboard_id, {"event": "dashboard_refreshed", "dashboard_id": dashboard_id})
+    return res
 
 
 @app.delete("/api/dashboards/{dashboard_id}/widgets/{widget_id}")
-def delete_dashboard_widget(dashboard_id: int, widget_id: int, current_user: dict = Depends(get_current_user)):
+async def delete_dashboard_widget(dashboard_id: int, widget_id: int, current_user: dict = Depends(get_current_user)):
     if not dashboard_manager:
         raise HTTPException(status_code=500, detail="Dashboard manager not initialized.")
-    return {"deleted": dashboard_manager.delete_widget(dashboard_id, widget_id)}
+    deleted = dashboard_manager.delete_widget(dashboard_id, widget_id)
+    if deleted and ws_hub:
+        await ws_hub.broadcast(dashboard_id, {"event": "widget_removed", "dashboard_id": dashboard_id, "widget_id": widget_id})
+    return {"deleted": deleted}
+
+
+class DashboardVisibilityPayload(BaseModel):
+    visibility: str
+
+
+@app.patch("/api/dashboards/{dashboard_id}/visibility")
+async def update_dashboard_visibility(dashboard_id: int, payload: DashboardVisibilityPayload, current_user: dict = Depends(get_current_user)):
+    if not dashboard_manager:
+        raise HTTPException(status_code=500, detail="Dashboard manager not initialized.")
+    try:
+        res = dashboard_manager.set_visibility(dashboard_id, payload.visibility)
+        if ws_hub:
+            await ws_hub.broadcast(dashboard_id, {"event": "visibility_changed", **res})
+        return res
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.websocket("/ws/dashboards/{dashboard_id}")
+async def dashboard_websocket(websocket: WebSocket, dashboard_id: int):
+    if not ws_hub:
+        await websocket.close(code=1011)
+        return
+    await ws_hub.connect(dashboard_id, websocket)
+    try:
+        await websocket.send_json({"event": "connected", "dashboard_id": dashboard_id, "viewers": ws_hub.get_active_viewers(dashboard_id)})
+        while True:
+            msg = await websocket.receive_text()
+            if msg == "ping":
+                await websocket.send_json({"event": "pong", "dashboard_id": dashboard_id})
+    except WebSocketDisconnect:
+        ws_hub.disconnect(dashboard_id, websocket)
 
 
 # ===== Phase 3: Multi-Cloud Connectors, Federated Compute & Async Worker Jobs =====

@@ -149,3 +149,5 @@ Implemented in [backend/app.py](backend/app.py), the backend exposes APIs catego
 | `GET /api/config/data-quality` | Administrators | Profiles row counts and NULL-rate alerts across semantic layer tables. | No |
 | `GET /api/health` | Public | Kubernetes/Docker liveness probe (`{"status": "ok"}`). | No |
 | `GET /api/ready` | Public | Readiness probe verifying DB connectivity, cache, and Audit Ledger integrity. | No |
+| `PATCH /api/dashboards/{id}/visibility` | Authenticated Users | Updates dashboard visibility (`private`, `shared`, `public`) and broadcasts to WS viewers. | No |
+| `WS /ws/dashboards/{id}` | Authenticated Users | Real-time WebSocket room broadcasting widget add/remove/refresh events to viewers. | No |

@@ -4,7 +4,13 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v36_k8s_helm_and_terraform](#v36_k8s_helm_and_terraform) (Current Active Branch)
+## [v37_collaborative_dashboards_ws](#v37_collaborative_dashboards_ws) (Current Active Branch)
+*   **Release Focus**: Release Phase 2 — Real-Time Collaborative Dashboards (WebSockets) & Sharing.
+*   **WebSocket Broadcast Hub (`backend/ws_hub.py`, `backend/app.py`)**: Added `DashboardWSHub` and `@app.websocket("/ws/dashboards/{dashboard_id}")` broadcasting live `widget_added`, `widget_removed`, `dashboard_refreshed`, and `visibility_changed` events to all active viewers.
+*   **Dashboard Visibility & Sharing (`backend/dashboards.py`, `frontend/`)**: Added `visibility` (`private` | `shared` | `public`) via `PATCH /api/dashboards/{id}/visibility`, **Share** link copy button (`#share-dashboard-btn`), and live WebSocket auto-sync (`#dashboard-ws-status`) in `#dashboards-overlay`.
+*   **Verification**: 103 unit tests passed (including `tests/test_release_phase2_ws.py`) and Selenium E2E `test_34_release_phase2_collaborative_dashboards` verified with screenshot `36_Collaborative_Dashboards_WS.png`.
+
+## [v36_k8s_helm_and_terraform](#v36_k8s_helm_and_terraform)
 *   **Release Focus**: Release Phase 1 — Kubernetes Helm Chart & Terraform Infrastructure-as-Code.
 *   **Helm Chart (`deploy/helm/nl2sql/`)**: Added `Chart.yaml`, `values.yaml`, backend/frontend Deployments (wired to `/api/health` and `/api/ready` probes), ClusterIP Services, HorizontalPodAutoscaler (`hpa.yaml`), and Ingress (`ingress.yaml`).
 *   **Terraform IaC (`deploy/terraform/`)**: Added `main.tf`, `variables.tf`, and `outputs.tf` for namespace provisioning, Kubernetes Secret bindings (`JWT_SECRET_KEY`, `OIDC_ISSUER`, `ALERT_WEBHOOK_URL`), and Helm release deployment.

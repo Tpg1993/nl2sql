@@ -378,8 +378,16 @@ window.addEventListener("DOMContentLoaded", () => {
     if (closeDashBtn && dashOverlay) {
         closeDashBtn.addEventListener("click", () => {
             dashOverlay.style.display = "none";
+            if (window.__dashWS) {
+                window.__dashWS.close();
+                window.__dashWS = null;
+            }
         });
     }
+    const visSelect = document.getElementById("dashboard-visibility-select");
+    if (visSelect) visSelect.addEventListener("change", updateDashboardVisibilityUI);
+    const shareDashBtn = document.getElementById("share-dashboard-btn");
+    if (shareDashBtn) shareDashBtn.addEventListener("click", shareDashboardLinkUI);
     const createDashBtn = document.getElementById("create-dashboard-btn");
     if (createDashBtn) createDashBtn.addEventListener("click", createDashboardUI);
     const refreshDashBtn = document.getElementById("refresh-dashboard-btn");
@@ -3902,6 +3910,9 @@ function renderSelectedDashboard() {
     if (!sel || !grid) return;
     const dashId = parseInt(sel.value, 10);
     const dash = __cachedDashboards.find(d => d.id === dashId) || __cachedDashboards[0];
+    const visSel = document.getElementById("dashboard-visibility-select");
+    if (visSel && dash) visSel.value = dash.visibility || "private";
+    if (dash) connectDashboardWS(dash.id);
     let widgets = (dash && dash.widgets) ? dash.widgets : [];
     if (filterTerm) {
         widgets = widgets.filter(w =>
@@ -4131,5 +4142,73 @@ async function registerConnectorUI() {
         loadAIOpsUI();
     } catch (err) {
         alert("Failed to register connector: " + err.message);
+    }
+}
+
+
+function connectDashboardWS(dashboardId) {
+    const statusEl = document.getElementById("dashboard-ws-status");
+    if (!dashboardId) return;
+    if (window.__dashWS && window.__dashWS.__dashId === dashboardId && window.__dashWS.readyState <= 1) {
+        return;
+    }
+    if (window.__dashWS) {
+        window.__dashWS.close();
+    }
+    try {
+        const wsBase = API_BASE.replace(/^http/, "ws").replace(/\/api$/, "");
+        const ws = new WebSocket(`${wsBase}/ws/dashboards/${dashboardId}`);
+        ws.__dashId = dashboardId;
+        ws.onopen = () => {
+            if (statusEl) statusEl.innerHTML = `<i class="fa-solid fa-circle" style="font-size:0.55rem;"></i> Live Sync`;
+        };
+        ws.onmessage = (evt) => {
+            try {
+                const msg = JSON.parse(evt.data);
+                if (msg.event === "connected" && statusEl) {
+                    statusEl.innerHTML = `<i class="fa-solid fa-circle" style="font-size:0.55rem;"></i> Live Sync (${msg.viewers || 1})`;
+                } else if (["widget_added", "widget_removed", "dashboard_refreshed", "visibility_changed"].includes(msg.event)) {
+                    loadDashboardsUI();
+                }
+            } catch (_) {}
+        };
+        ws.onclose = () => {
+            if (statusEl) statusEl.textContent = "";
+        };
+        window.__dashWS = ws;
+    } catch (e) {
+        console.warn("Dashboard WS unavailable:", e);
+    }
+}
+
+async function updateDashboardVisibilityUI() {
+    const sel = document.getElementById("dashboard-select");
+    const visSel = document.getElementById("dashboard-visibility-select");
+    if (!sel || !visSel || !sel.value) return;
+    try {
+        const headers = getAuthHeaders();
+        headers["Content-Type"] = "application/json";
+        await fetch(`${API_BASE}/dashboards/${sel.value}/visibility`, {
+            method: "PATCH",
+            headers: headers,
+            body: JSON.stringify({ visibility: visSel.value })
+        });
+    } catch (err) {
+        console.warn("Failed to update visibility:", err);
+    }
+}
+
+function shareDashboardLinkUI() {
+    const sel = document.getElementById("dashboard-select");
+    const btn = document.getElementById("share-dashboard-btn");
+    if (!sel || !sel.value) return;
+    const shareUrl = `${window.location.origin}${window.location.pathname}?dashboard_id=${sel.value}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl).catch(() => {});
+    }
+    if (btn) {
+        const orig = btn.innerHTML;
+        btn.innerHTML = `<i class="fa-solid fa-check"></i> Copied!`;
+        setTimeout(() => { btn.innerHTML = orig; }, 2000);
     }
 }
