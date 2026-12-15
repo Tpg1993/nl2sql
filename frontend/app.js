@@ -386,6 +386,20 @@ window.addEventListener("DOMContentLoaded", () => {
     if (refreshDashBtn) refreshDashBtn.addEventListener("click", refreshDashboardUI);
     const dashSelect = document.getElementById("dashboard-select");
     if (dashSelect) dashSelect.addEventListener("change", renderSelectedDashboard);
+    const dashFilter = document.getElementById("dashboard-widget-filter");
+    if (dashFilter) dashFilter.addEventListener("input", renderSelectedDashboard);
+    const dashAutoRefresh = document.getElementById("dashboard-autorefresh-toggle");
+    if (dashAutoRefresh) {
+        dashAutoRefresh.addEventListener("change", () => {
+            if (window.__dashAutoRefreshTimer) {
+                clearInterval(window.__dashAutoRefreshTimer);
+                window.__dashAutoRefreshTimer = null;
+            }
+            if (dashAutoRefresh.checked) {
+                window.__dashAutoRefreshTimer = setInterval(refreshDashboardUI, 30000);
+            }
+        });
+    }
 
     // Genie Benchmarks run button
     const runBenchmarksBtn = document.getElementById("run-benchmarks-btn");
@@ -3884,16 +3898,46 @@ async function loadDashboardsUI() {
 function renderSelectedDashboard() {
     const sel = document.getElementById("dashboard-select");
     const grid = document.getElementById("dashboard-widgets-grid");
+    const filterTerm = (document.getElementById("dashboard-widget-filter")?.value || "").trim().toLowerCase();
     if (!sel || !grid) return;
     const dashId = parseInt(sel.value, 10);
     const dash = __cachedDashboards.find(d => d.id === dashId) || __cachedDashboards[0];
-    if (!dash || !dash.widgets || dash.widgets.length === 0) {
-        grid.innerHTML = `<div style="color:var(--text-muted); font-size:0.82rem; padding:12px;">No widgets pinned to this dashboard yet. Use "Pin to Dashboard" on any query result in chat.</div>`;
+    let widgets = (dash && dash.widgets) ? dash.widgets : [];
+    if (filterTerm) {
+        widgets = widgets.filter(w =>
+            (w.title || "").toLowerCase().includes(filterTerm) ||
+            (w.sql_query || "").toLowerCase().includes(filterTerm)
+        );
+    }
+    if (!dash || widgets.length === 0) {
+        grid.innerHTML = `<div style="color:var(--text-muted); font-size:0.82rem; padding:12px;">No matching widgets on this dashboard. Use "Pin to Dashboard" on any query result in chat.</div>`;
         return;
     }
-    grid.innerHTML = dash.widgets.map(w => {
+
+    const chartsToRender = [];
+    grid.innerHTML = widgets.map(w => {
         const rows = Array.isArray(w.last_result) ? w.last_result : [];
-        const preview = rows.slice(0, 5).map(r => `<tr>${(Array.isArray(r) ? r : Object.values(r)).map(c => `<td style="padding:4px 6px; border-bottom:1px solid rgba(255,255,255,0.05);">${c}</td>`).join("")}</tr>`).join("");
+        let bodyHtml = `<div style="font-size:0.75rem; color:var(--text-muted);">No rows (click Refresh All)</div>`;
+
+        if (rows.length === 1 && ((Array.isArray(rows[0]) && rows[0].length === 1) || (typeof rows[0] === "object" && rows[0] !== null && Object.keys(rows[0]).length === 1))) {
+            const val = Array.isArray(rows[0]) ? rows[0][0] : Object.values(rows[0])[0];
+            bodyHtml = `<div class="dashboard-kpi-stat" style="font-size:2rem; font-weight:700; color:#4ade80; padding:12px 0; text-align:center;">${val}</div>`;
+        } else if (rows.length > 1 && typeof Chart !== "undefined") {
+            const firstRow = rows[0];
+            const vals = Array.isArray(firstRow) ? firstRow : Object.values(firstRow || {});
+            if (vals.length >= 2 && !isNaN(parseFloat(vals[vals.length - 1]))) {
+                const canvasId = `dash-chart-${w.id}`;
+                chartsToRender.push({ canvasId, rows, wType: (w.widget_type === "line" ? "line" : "bar") });
+                bodyHtml = `<div style="height:170px; position:relative;"><canvas id="${canvasId}"></canvas></div>`;
+            } else {
+                const preview = rows.slice(0, 5).map(r => `<tr>${(Array.isArray(r) ? r : Object.values(r)).map(c => `<td style="padding:4px 6px; border-bottom:1px solid rgba(255,255,255,0.05);">${c}</td>`).join("")}</tr>`).join("");
+                bodyHtml = `<table style="width:100%; font-size:0.75rem; border-collapse:collapse;">${preview}</table>`;
+            }
+        } else if (rows.length > 0) {
+            const preview = rows.slice(0, 5).map(r => `<tr>${(Array.isArray(r) ? r : Object.values(r)).map(c => `<td style="padding:4px 6px; border-bottom:1px solid rgba(255,255,255,0.05);">${c}</td>`).join("")}</tr>`).join("");
+            bodyHtml = `<table style="width:100%; font-size:0.75rem; border-collapse:collapse;">${preview}</table>`;
+        }
+
         return `
             <div class="ontology-card" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -3901,10 +3945,34 @@ function renderSelectedDashboard() {
                     <button class="action-btn" onclick="deleteDashboardWidgetUI(${dash.id}, ${w.id})" style="font-size:0.7rem; padding:2px 6px; color:#f87171;">Remove</button>
                 </div>
                 <code style="font-size:0.68rem; color:var(--text-muted);">${w.sql_query}</code>
-                ${rows.length > 0 ? `<table style="width:100%; font-size:0.75rem; border-collapse:collapse;">${preview}</table>` : `<div style="font-size:0.75rem; color:var(--text-muted);">No rows (click Refresh All)</div>`}
+                ${bodyHtml}
             </div>
         `;
     }).join("");
+
+    chartsToRender.forEach(cfg => {
+        const ctx = document.getElementById(cfg.canvasId)?.getContext("2d");
+        if (!ctx) return;
+        const labels = cfg.rows.slice(0, 12).map(r => String(Array.isArray(r) ? r[0] : Object.values(r)[0]));
+        const dataVals = cfg.rows.slice(0, 12).map(r => {
+            const arr = Array.isArray(r) ? r : Object.values(r);
+            return parseFloat(arr[arr.length - 1]) || 0;
+        });
+        new Chart(ctx, {
+            type: cfg.wType,
+            data: {
+                labels,
+                datasets: [{
+                    label: "Value",
+                    data: dataVals,
+                    backgroundColor: "rgba(96, 165, 250, 0.55)",
+                    borderColor: "#60a5fa",
+                    borderWidth: 1.5
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+        });
+    });
 }
 
 async function createDashboardUI() {

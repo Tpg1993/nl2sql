@@ -42,6 +42,14 @@ class LakehouseMonitor:
 
         unmapped_tables = sorted(t for t in live_tables.keys() if t not in mapped_tables)
         drift_detected = bool(missing_tables or missing_columns)
+        webhook_sent = False
+        if drift_detected:
+            from .governance_daemon import dispatch_alert_webhook
+            webhook_sent = dispatch_alert_webhook({
+                "event": "lakehouse_schema_drift",
+                "missing_tables": missing_tables,
+                "missing_columns": missing_columns,
+            })
 
         return {
             "drift_detected": drift_detected,
@@ -49,6 +57,7 @@ class LakehouseMonitor:
             "missing_columns": missing_columns,
             "unmapped_tables": unmapped_tables,
             "checked_entities": len(self.semantic_layer.entities or {}),
+            "webhook_dispatched": webhook_sent,
         }
 
     def check_data_quality(self, null_threshold_pct: float = 50.0) -> Dict[str, Any]:

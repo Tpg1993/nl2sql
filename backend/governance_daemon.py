@@ -8,6 +8,25 @@ from typing import Dict, Any, List, Optional
 from sqlalchemy import text
 
 
+def dispatch_alert_webhook(alert_payload: Dict[str, Any], webhook_url: Optional[str] = None) -> bool:
+    """Dispatches a JSON alert payload to Slack/Teams/Webhook if configured."""
+    url = webhook_url or os.environ.get("ALERT_WEBHOOK_URL") or os.environ.get("AUDIT_ALERT_WEBHOOK_URL", "")
+    if not url:
+        return False
+    try:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(alert_payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=3)
+        return True
+    except Exception as e:
+        print(f"[AlertWebhook] Dispatch failed: {e}")
+        return False
+
+
 class AuditVerificationDaemon:
     """Periodic cryptographic hash-chain verifier for audit_ledger.db with tamper alerting."""
 
@@ -231,12 +250,23 @@ class KPIMonitorService:
                 "UPDATE kpi_monitors SET last_value = ?, alert_triggered = ?, last_run_at = ? WHERE id = ?",
                 (val, 1 if triggered else 0, now_ts, m["id"]),
             )
+            webhook_sent = False
+            if triggered:
+                webhook_sent = dispatch_alert_webhook({
+                    "event": "kpi_threshold_alert",
+                    "monitor_id": m["id"],
+                    "name": m["name"],
+                    "value": val,
+                    "threshold": f"{m['threshold_op']} {m['threshold_value']}",
+                    "timestamp": now_ts,
+                })
             results.append({
                 "id": m["id"],
                 "name": m["name"],
                 "last_value": val,
                 "threshold": f"{m['threshold_op']} {m['threshold_value']}",
                 "alert_triggered": triggered,
+                "webhook_dispatched": webhook_sent,
                 "error": error,
                 "last_run_at": now_ts,
             })

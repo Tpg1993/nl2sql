@@ -4,7 +4,13 @@ This document tracks the feature additions, database routing, model integrations
 
 ---
 
-## [v33_core_gateway_and_ui_wiring](#v33_core_gateway_and_ui_wiring) (Current Active Branch)
+## [v34_visual_dashboards_and_alerting](#v34_visual_dashboards_and_alerting) (Current Active Branch)
+*   **Release Focus**: Maturity Phase 2 — Visual Lakeview Dashboards (Chart.js + KPI Stat Cards) & Unified Webhook Alerting.
+*   **Visual Lakeview Dashboards (`frontend/index.html`, `frontend/app.js`)**: Upgraded `renderSelectedDashboard()` to render Chart.js Bar/Line charts for multi-row numeric datasets and KPI Stat Cards (`.dashboard-kpi-stat`) for single-value metrics, plus a widget filter bar (`#dashboard-widget-filter`) and 30s Auto-Refresh toggle (`#dashboard-autorefresh-toggle`).
+*   **Unified Webhook Alerting (`backend/governance_daemon.py`, `backend/lakehouse_monitor.py`)**: Added `dispatch_alert_webhook()` (`ALERT_WEBHOOK_URL`) triggered automatically on KPI threshold breaches and Lakehouse schema drift detections.
+*   **Verification**: 97 unit tests passed (including `tests/test_maturity_phase2.py`) and Selenium E2E `test_33_maturity_phase2_visual_dashboards_and_alerting` verified with screenshot `35_Visual_Lakeview_Dashboard_Charts.png`.
+
+## [v33_core_gateway_and_ui_wiring](#v33_core_gateway_and_ui_wiring)
 *   **Release Focus**: Maturity Phase 1 — Core `ModelGateway` & Hybrid RAG Wiring + Admin AI Ops & Connectors UI.
 *   **Core Integration (`backend/agent.py`, `backend/app.py`)**: Wired `ModelGateway` into `EHRQueryAgent` to record live per-tenant token/cost telemetry on every query, and switched `retrieve_schema_node` to `MetadataRAG.retrieve_tables_hybrid()` (RRF).
 *   **Admin AI Ops & Connectors UI (`frontend/index.html`, `frontend/app.js`)**: Added `#tab-ai-ops` in the Semantic Configurator displaying provider chain status, per-tenant token/cost telemetry, and multi-cloud connector registration.

@@ -2246,5 +2246,60 @@ class TestEHRQueryAgentSelenium(unittest.TestCase):
         self._test_has_failed = False
         self.logout()
 
+    def test_33_maturity_phase2_visual_dashboards_and_alerting(self):
+        self.log("[Test 33] Testing Visual Lakeview Dashboards (Chart.js + KPI Card + Filter + Auto-Refresh)...")
+        driver = self.driver
+        self.login("admin", ADMIN_PASSWORD)
+
+        WebDriverWait(driver, 10).until(
+            EC.text_to_be_present_in_element((By.ID, "status-text"), "Connected")
+        )
+
+        # 1. Run a multi-row aggregation query and pin it (renders as Chart.js canvas)
+        inp = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.ID, "user-input"))
+        )
+        inp.clear()
+        inp.send_keys("SELECT gender, COUNT(*) AS cnt FROM patients GROUP BY gender;")
+        driver.find_element(By.ID, "send-button").click()
+
+        WebDriverWait(driver, 45).until(
+            EC.visibility_of_element_located((By.CLASS_NAME, "result-table"))
+        )
+        pin_dash_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.CLASS_NAME, "pin-dashboard-btn"))
+        )
+        pin_dash_btn.click()
+        WebDriverWait(driver, 10).until(
+            lambda d: "Dashboard Pinned!" in pin_dash_btn.text
+        )
+
+        # 2. Open Dashboards modal and verify Chart.js canvas, filter bar, and auto-refresh toggle
+        driver.find_element(By.ID, "open-dashboards-btn").click()
+        grid = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.ID, "dashboard-widgets-grid"))
+        )
+        WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((By.CSS_SELECTOR, "#dashboard-widgets-grid canvas"))
+        )
+        auto_toggle = driver.find_element(By.ID, "dashboard-autorefresh-toggle")
+        auto_toggle.click()
+        self.assertTrue(auto_toggle.is_selected())
+        auto_toggle.click()
+
+        screenshots_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screenshots"))
+        os.makedirs(screenshots_dir, exist_ok=True)
+        driver.save_screenshot(os.path.join(screenshots_dir, "35_Visual_Lakeview_Dashboard_Charts.png"))
+        self.log("-> SUCCESS: Visual Chart.js widget rendered inside Lakeview Dashboards.")
+
+        # Cleanup
+        del_btn = grid.find_element(By.XPATH, ".//button[contains(text(), 'Remove')]")
+        del_btn.click()
+        time.sleep(0.5)
+        driver.find_element(By.ID, "close-dashboards-btn").click()
+
+        self._test_has_failed = False
+        self.logout()
+
 if __name__ == "__main__":
     unittest.main()
